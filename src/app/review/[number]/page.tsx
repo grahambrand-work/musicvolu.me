@@ -15,6 +15,7 @@ import { CommentIcon } from "@/components/icons";
 import { Cover, Tag } from "@/components/ui";
 import { describeChanges, FIELDS, parseDuration, type Change, type CreditRow, type Kind, type MemberRow, type TrackRow, type Values } from "@/lib/edits";
 import MemberChips from "@/components/MemberChips";
+import SizedImage from "@/components/review/SizedImage";
 import { isUpload } from "@/lib/uploads";
 import { duration } from "@/lib/format";
 import type { PickedArtist } from "@/lib/newEntry";
@@ -257,9 +258,8 @@ function ChangeLines({ cs }: { cs: Change[] }) {
 }
 
 /** A cover picture in the side-by-side rows. */
-function CoverImg({ src, label }: { src: string; label: string }) {
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={label} width={120} height={120} className="size-[120px] rounded-[2px] bg-[#1a1c1f] object-cover" />;
+function CoverImg({ src, label, sizeOf }: { src: string; label: string; sizeOf?: string }) {
+  return <SizedImage src={src} label={label} sizeOf={sizeOf} />;
 }
 
 /** The suggested cover: loaded through the site from the link, with the link itself underneath. */
@@ -268,7 +268,7 @@ function LinkedCover({ s }: { s: Submission }) {
   const stored = s.status === "published";
   return (
     <span className="flex flex-col gap-2">
-      <CoverImg src={`/api/cover-preview?n=${s.number}`} label="Suggested cover" />
+      <CoverImg src={`/api/cover-preview?n=${s.number}`} label="Suggested cover" sizeOf={`/api/cover-preview?check=1&n=${s.number}`} />
       <span className="max-w-[320px] truncate text-[12px] text-white/50" title={link}>
         {isUpload(link) ? (stored ? "Uploaded · saved on musicvolu.me when published" : "Uploaded by the sender") : <>{stored ? "Saved on musicvolu.me when published · from " : "From "}<a href={link} target="_blank" rel="noopener noreferrer nofollow" className="underline">{(() => { try { return new URL(link).hostname; } catch { return "link"; } })()}</a></>}
       </span>
