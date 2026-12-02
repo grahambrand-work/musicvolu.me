@@ -45,11 +45,12 @@ export function BoardCard({ c, me, canVote, selected = false }: { c: Card; me: s
   );
 }
 
-export function QueueRow({ c, selected }: { c: Card; selected: boolean }) {
+/** queue: the open queue tab, kept when moving to another card. */
+export function QueueRow({ c, selected, queue }: { c: Card; selected: boolean; queue?: string }) {
   const color = STATUS_COLOR[c.status];
   return (
     <li className={`relative border-b border-hair px-3.5 py-3.5 ${selected ? "rounded-[6px] bg-white/7" : "hover:bg-white/4"}`}>
-      <Link href={`/review/${c.number}`} className="absolute inset-0" aria-label={`Open ${c.entityName}`} aria-current={selected ? "page" : undefined} />
+      <Link href={`/review/${c.number}${queue ? `?q=${queue}` : ""}`} className="absolute inset-0" aria-label={`Open ${c.entityName}`} aria-current={selected ? "page" : undefined} />
       <div className="flex items-center gap-2.5">
         <Tag>{c.tag}</Tag>
         <span className="min-w-0 flex-1 truncate font-mono text-[14px] font-bold">{c.entityName}</span>

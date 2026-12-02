@@ -81,7 +81,7 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
             })}
           </nav>
           <ul className="mt-5 -mx-3.5">
-            {cards.length ? cards.map((c) => <QueueRow key={c.id} c={c} selected={c.id === s.id} />) : <li className="px-3.5 py-4 text-[14px] text-white/50">Nothing in this queue.</li>}
+            {cards.length ? cards.map((c) => <QueueRow key={c.id} c={c} selected={c.id === s.id} queue={queue} />) : <li className="px-3.5 py-4 text-[14px] text-white/50">Nothing in this queue.</li>}
           </ul>
         </aside>
 
@@ -192,7 +192,7 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
               {s.entitySlug && <Link href={`/${s.entityType}/${s.entitySlug}`} className="underline">See it live</Link>}
             </p>
           )}
-          {decide && <div className="mt-10"><Decide number={s.number} {...decide} cover={"cover" in s.changes && (s.entityType === "release" || s.entityType === "artist")} /></div>}
+          {decide && <div className="mt-10"><Decide number={s.number} queue={queue} {...decide} cover={"cover" in s.changes && (s.entityType === "release" || s.entityType === "artist")} /></div>}
           <Block title="Activity">
             <ul className="flex flex-col">
               {activity(s, comments).map((e, i) => (
