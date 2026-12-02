@@ -3,12 +3,23 @@
 // or in final review Reject / Send back to editors / Publish. Which ones show depends on who is looking.
 import { useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { moveSubmission, prepareCover, publishSubmission } from "@/app/review/actions";
 
 type Move = Parameters<typeof moveSubmission>[1];
 export type Button = { move: Move | "publish"; label: string; style: "danger" | "outline" | "primary"; disabled?: boolean; title?: string };
 
-export default function Decide({ number, buttons, note, locked, cover = false }: { number: number; buttons: Button[]; note?: string; locked?: string; cover?: boolean }) {
+export default function Decide({ number, buttons, note, locked, cover = false, queue }: { number: number; buttons: Button[]; note?: string; locked?: string; cover?: boolean; queue?: string }) {
+  const router = useRouter();
+  // After publishing or moving a card, the queue on the left stays on the same tab (Graham,
+  // 2026-12-01): without ?q= the page would pick a tab from the card's new status.
+  const keepQueue = () => {
+    if (!queue) return;
+    const u = new URL(window.location.href);
+    if (u.searchParams.get("q")) return;
+    u.searchParams.set("q", queue);
+    router.replace(u.pathname + u.search, { scroll: false });
+  };
   const [err, setErr] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const [live, setLive] = useState<string | null>(null);
@@ -16,7 +27,7 @@ export default function Decide({ number, buttons, note, locked, cover = false }:
   const [ready, setReady] = useState<{ small: string; sha: string; width: number; height: number } | null>(null);
   const publish = (sha?: string) => start(async () => {
     const r = await publishSubmission(number, sha);
-    if (r && "error" in r) setErr(r.error); else if (r) { setLive(r.href); setReady(null); }
+    if (r && "error" in r) setErr(r.error); else if (r) { setLive(r.href); setReady(null); keepQueue(); }
   });
   const go = (b: Button) => {
     if (b.move === "publish" && cover) {
@@ -31,14 +42,14 @@ export default function Decide({ number, buttons, note, locked, cover = false }:
       setErr(null);
       return start(async () => {
         const r = await publishSubmission(number);
-        if (r && "error" in r) setErr(r.error); else if (r) setLive(r.href);
+        if (r && "error" in r) setErr(r.error); else if (r) { setLive(r.href); keepQueue(); }
       });
     }
     if (b.move === "reject" && !confirm("Reject this submission? It leaves the board, and the person who sent it sees it was rejected.")) return;
     setErr(null);
     start(async () => {
       const r = await moveSubmission(number, b.move as Move);
-      if (r?.error) setErr(r.error);
+      if (r?.error) setErr(r.error); else keepQueue();
     });
   };
   const cls = (s: Button["style"]) => ({
