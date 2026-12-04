@@ -22,6 +22,7 @@ export default async function ReleasePage({ params, searchParams }: PageProps<"/
   const r = await getRelease(slug);
   if (r === null) notFound();
   const merged = await primaryFor("release", slug);
+  if (merged === "gone") notFound();
   if (merged) redirect(merged);
   if (r && str("edit")) return <EditMode kind="release" slug={slug} focus={str("focus")} tag={r.type} />;
   const viewer = await getViewer();

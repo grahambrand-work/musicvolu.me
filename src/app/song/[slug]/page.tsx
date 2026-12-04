@@ -25,6 +25,7 @@ export default async function SongPage({ params, searchParams }: PageProps<"/son
   const s = await getSong(slug);
   if (s === null) notFound();
   const merged = await primaryFor("song", slug);
+  if (merged === "gone") notFound();
   if (merged) redirect(merged);
   if (s && str("edit")) {
     return (

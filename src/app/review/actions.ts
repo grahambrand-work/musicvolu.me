@@ -53,6 +53,12 @@ export async function moveSubmission(number: number, move: Move): Promise<Action
              values (${s.id}, ${v.id}, 'status', ${s.status}, ${m.to}, ${tx.json({ move })})`;
   }).catch((e) => { if (e.message !== "moved") throw e; });
   if (done && move === "reject") await cleanUpCover(number, false);
+  // A deleted artist's release that was turned down goes with its artist.
+  if (done && move === "reject") {
+    await sql`select musicvolume.reject_moved_release(${number}, ${v.id})
+               where exists (select 1 from musicvolume.submissions where number = ${number} and changes ? 'moveToArtist')`
+      .catch((e) => console.error("reject moved release", number, (e as Error).message));
+  }
   revalidatePath("/review", "layout");
   return undefined;
 }
@@ -115,23 +121,28 @@ export async function prepareCover(number: number): Promise<{ error: string } | 
 }
 
 /** Publish a submission in final review into the catalog (tier 3 editors and admins). */
-export async function publishSubmission(number: number, coverSha?: string): Promise<ActionResult | { href: string }> {
+export async function publishSubmission(number: number, coverSha?: string, keepReleases = true): Promise<ActionResult | { href: string }> {
   const v = await getViewer();
   if (!v) return { error: "You've been signed out. Log in again." };
   if (!can.publish(v)) return { error: "Only a tier 3 editor or an admin can publish." };
   const sql = db()!;
-  // A duplicate removal: "Delete duplicate" hides the page and points it at the primary.
-  const [d] = await sql<{ removal: boolean }[]>`select changes ? 'duplicateOf' as removal from musicvolume.submissions where number = ${number}`;
-  if (d?.removal) {
+  // A duplicate removal: "Delete duplicate" hides the page and points it at the primary (a
+  // deleted artist's releases go to review, or are deleted with it when keepReleases is off).
+  // A deleted artist's release: publishing moves it to the primary artist.
+  const [d] = await sql<{ removal: boolean; move: boolean }[]>`
+    select changes ? 'duplicateOf' as removal, changes ? 'moveToArtist' as move from musicvolume.submissions where number = ${number}`;
+  if (d?.removal || d?.move) {
     try {
-      const [{ r }] = await sql<{ r: { type: string; slug: string } }[]>`select musicvolume.remove_duplicate(${number}, ${v.id}) as r`;
+      const [{ r }] = d.removal
+        ? await sql<{ r: { type: string; slug: string } }[]>`select musicvolume.remove_duplicate(${number}, ${v.id}, ${keepReleases}) as r`
+        : await sql<{ r: { type: string; slug: string } }[]>`select musicvolume.move_release(${number}, ${v.id}) as r`;
       revalidatePath("/", "layout");
       return { href: `/${r.type}/${r.slug}` };
     } catch (e) {
       const err = e as { code?: string; message?: string };
       if (err.code === "P0001" && err.message) return { error: err.message };
-      console.error("remove duplicate", number, err.message);
-      return { error: "Deleting failed. Nothing was changed. Try again, or tell an admin." };
+      console.error(d.removal ? "remove duplicate" : "move release", number, err.message);
+      return { error: `${d.removal ? "Deleting" : "Publishing"} failed. Nothing was changed. Try again, or tell an admin.` };
     }
   }
   const [c] = await sql<{ has_cover: boolean; sha: string | null }[]>`

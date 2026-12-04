@@ -78,6 +78,7 @@ export async function submitRemoval(kind: Kind, slug: string, link: string, note
   const noun = { artist: "an artist", release: "a release", song: "a song" }[kind];
   if (target.kind !== kind) return bad(`This is ${noun} page, so link ${noun} page.`);
   const merged = await primaryFor(kind, target.slug);
+  if (merged === "gone") return bad("That page was deleted. Link another page.");
   if (merged) return bad(`That page was already removed as a duplicate. Link the page it now goes to: musicvolu.me${merged}`);
   const primary = await getEditable(kind, target.slug);
   if (!primary) return bad("There's no page at that link. Check it opens on musicvolu.me.");

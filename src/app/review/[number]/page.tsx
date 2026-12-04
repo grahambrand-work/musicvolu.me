@@ -22,7 +22,7 @@ import { duration } from "@/lib/format";
 import type { PickedArtist } from "@/lib/newEntry";
 import { ago, can, fieldLabel, getCards, getComments, getCounts, lastDecision, STATUS_LABEL, type Card, type Comment, type Person, reviseBlock } from "@/lib/review";
 import { roleLabel, tierColor } from "@/lib/roles";
-import { getEditable, getEditableById, getSubmission, type Submission } from "@/lib/submissions";
+import { getEditable, getEditableById, getSubmission, ownReleaseCount, type Submission } from "@/lib/submissions";
 import { getViewer, type Viewer } from "@/lib/viewer";
 
 export async function generateMetadata({ params }: PageProps<"/review/[number]">): Promise<Metadata> {
@@ -54,7 +54,12 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
   ]);
   // "This page is a duplicate": the page it duplicates (the primary), read live.
   const dupOf = s.kind === "edit" ? (s.changes.duplicateOf?.to as DuplicateOf | undefined) : undefined;
-  const primary = dupOf ? await getEditableById(s.entityType, dupOf.id) : null;
+  const [primary, ownReleases] = dupOf ? await Promise.all([
+    getEditableById(s.entityType, dupOf.id),
+    s.entityType === "artist" && s.entityId ? ownReleaseCount(s.entityId) : Promise.resolve(0),
+  ]) : [null, 0];
+  // A deleted artist's release, sent to review to move to the primary artist.
+  const moveTo = s.kind === "edit" ? (s.changes.moveToArtist as { from?: { name?: string; slug?: string }; to?: { name?: string; slug?: string } } | undefined) : undefined;
   const self = (await getCards(v, { stage: s.status === "published" ? "live_today" : s.status as never, limit: 200 }).catch(() => [] as Card[])).find((c) => c.id === s.id);
 
   const people: People = {};
@@ -62,7 +67,9 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
   people[s.author.username.toLowerCase()] = tierColor(s.author);
   const agoOf = Object.fromEntries(comments.map((c) => [c.id, ago(c.createdAt)]));
   const byField = (k: string | null) => comments.filter((c) => c.field === k);
-  const rows = dupOf ? removalRows(s.entityType, live?.values ?? null, primary?.values ?? null) : s.kind === "edit" ? editRows(s, live?.values ?? null) : newRows(s);
+  const rows = dupOf ? removalRows(s.entityType, live?.values ?? null, primary?.values ?? null)
+    : moveTo ? editRows({ ...s, changes: { artists: { from: moveTo.from?.name ?? "", to: moveTo.to?.name ?? "" } } }, live?.values ?? null)
+    : s.kind === "edit" ? editRows(s, live?.values ?? null) : newRows(s);
   const relevant = (r: Row) => r.changed || byField(r.key).length > 0;
   const hiddenCount = rows.filter((r) => !relevant(r)).length;
   const tag = self?.tag ?? (s.entityType === "release" ? String(s.changes.type?.to ?? "Release") : s.entityType);
@@ -116,6 +123,13 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
 
           {/* Live now vs suggested */}
           <div className="mt-8">
+            {moveTo && (
+              <p className="mb-4 rounded-[6px] border border-white/20 px-3.5 py-2.5 text-[14px]">
+                Its artist, <span className="font-mono">{moveTo.from?.name}</span>, was deleted as a duplicate of{" "}
+                {moveTo.to?.slug ? <Link href={`/artist/${moveTo.to.slug}`} className="font-mono underline">{moveTo.to.name}</Link> : <span className="font-mono">{moveTo.to?.name}</span>}.
+                Publishing moves this release and its songs there; rejecting deletes it.
+              </p>
+            )}
             {dupOf && (
               <p className="mb-4 rounded-[6px] border border-[#eb544d]/50 bg-[#eb544d]/8 px-3.5 py-2.5 text-[14px]">
                 Suggested for removal as a duplicate of{" "}
@@ -204,7 +218,9 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
               {s.entitySlug && <Link href={`/${s.entityType}/${s.entitySlug}`} className="underline">See it live</Link>}</>}
             </p>
           )}
-          {decide && <div className="mt-10"><Decide number={s.number} queue={queue} {...decide} cover={"cover" in s.changes && (s.entityType === "release" || s.entityType === "artist")} /></div>}
+          {decide && <div className="mt-10"><Decide number={s.number} queue={queue} {...decide} cover={"cover" in s.changes && (s.entityType === "release" || s.entityType === "artist")}
+            removal={dupOf ? { kind: s.entityType, dupName: s.entityName, primaryName: primary?.name ?? dupOf.name, releases: ownReleases } : undefined}
+            rejectConfirm={moveTo ? `Reject this? The release is deleted, since its artist (${moveTo.from?.name}) was deleted.` : undefined} /></div>}
           <Block title="Activity">
             <ul className="flex flex-col">
               {activity(s, comments).map((e, i) => (
@@ -465,7 +481,7 @@ function pick(v: Viewer, s: Submission, last: (Person & { id: string }) | null, 
       return {
         buttons: [reject, { move: "send_back", label: "Send back to editors", style: "outline" },
           { move: "publish", label: "Publish", style: "primary" }],
-        note: "Publishing makes it live and logs it under your name", locked,
+        note: s.changes.moveToArtist ? "Publishing moves this release to the primary artist. Rejecting deletes it" : "Publishing makes it live and logs it under your name", locked,
       };
   }
   return null;

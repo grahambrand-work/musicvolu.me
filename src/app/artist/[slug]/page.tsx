@@ -24,6 +24,7 @@ export default async function ArtistPage({ params, searchParams }: PageProps<"/a
   const a = await getArtist(slug);
   if (a === null) notFound();
   const merged = await primaryFor("artist", slug);
+  if (merged === "gone") notFound();
   if (merged) redirect(merged);
   if (a && str("edit")) {
     return (

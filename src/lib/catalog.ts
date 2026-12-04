@@ -344,17 +344,18 @@ export async function searchArtist(artistSlug: string, raw: string): Promise<Hit
 const TABLE = { artist: "artists", release: "releases", song: "songs" } as const;
 
 /**
- * A page removed as a duplicate (public.catalog_removed): the address of the page it was merged
- * into, so its old address forwards there. Null for every other page.
+ * A removed page (public.catalog_removed): the address of the page it was merged into, so its
+ * old address forwards there, or "gone" when it was deleted outright (a deleted artist's release
+ * that wasn't kept). Null for every other page.
  */
-export async function primaryFor(kind: keyof typeof TABLE, slug: string): Promise<string | null> {
+export async function primaryFor(kind: keyof typeof TABLE, slug: string): Promise<string | "gone" | null> {
   const sql = db();
   if (!sql) return null;
   const t = sql(`public.${TABLE[kind]}`);
-  const [r] = await sql<{ slug: string }[]>`
+  const [r] = await sql<{ slug: string | null }[]>`
     select p.slug from ${t} d
       join public.catalog_removed cr on cr.id = d.id
-      join ${t} p on p.id = cr.primary_id
+      left join ${t} p on p.id = cr.primary_id
      where d.slug = ${slug}`.catch(() => []);
-  return r ? `/${kind}/${r.slug}` : null;
+  return !r ? null : r.slug ? `/${kind}/${r.slug}` : "gone";
 }

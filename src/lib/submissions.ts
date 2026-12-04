@@ -87,6 +87,16 @@ export async function getEditableById(kind: Kind, id: string): Promise<Editable 
   return r ? getEditable(kind, r.slug) : null;
 }
 
+/** How many releases an artist is the main artist of (a deleted artist's, sent to review or deleted with it). */
+export async function ownReleaseCount(artistId: string): Promise<number> {
+  const sql = db();
+  if (!sql) return 0;
+  const [r] = await sql<{ n: number }[]>`
+    select count(*)::int as n from public.releases r
+     where r.artist_id = ${artistId} and not exists (select 1 from public.catalog_removed cr where cr.id = r.id)`.catch(() => [{ n: 0 }]);
+  return r.n;
+}
+
 export type Allowance = { limit: number | null; used: number; left: number | null };
 
 /** Edits used this calendar month (UTC). Editors and admins have no limit; tier limits are set on the Members page. */
