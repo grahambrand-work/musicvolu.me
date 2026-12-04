@@ -6,9 +6,9 @@ import GenreTags from "./GenreTags";
 import MemberTags from "./MemberTags";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
-import { reviseEdit, submitEdit, type SubmitResult } from "@/app/edit-actions";
+import { reviseEdit, submitEdit, submitRemoval, type SubmitResult } from "@/app/edit-actions";
 import {
-  CREDIT_ROLES, FIELDS, SUGGEST, countChanges, describeChanges, normalize,
+  CREDIT_ROLES, FIELDS, SUGGEST, countChanges, describeChanges, normalize, parseEntryLink,
   type ArtistValues, type Change, type CreditRow, type Kind, type ReleaseValues, type SongValues, type TrackRow, type Values,
 } from "@/lib/edits";
 import { parseTracklist } from "@/lib/newEntry";
@@ -43,6 +43,9 @@ export default function EditEntry({ kind, slug, name, tag, cover, round, initial
   const [sheet, setSheet] = useState(false);
   const [busy, start] = useTransition();
   const [pushing, setPushing] = useState(false);
+  // "This page is a duplicate": the box turns into "Submit this page for removal" (Graham, 2026-12-04).
+  const [removing, setRemoving] = useState(false);
+  const [dupLink, setDupLink] = useState("");
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const seq = useRef(0);
 
@@ -69,7 +72,9 @@ export default function EditEntry({ kind, slug, name, tag, cover, round, initial
     setResult(undefined);
     setPushing(final);
     start(async () => {
-      const r = revise ? await reviseEdit(revise.number, values, note) : await submitEdit(kind, slug, values, note, final);
+      const r = revise ? await reviseEdit(revise.number, values, note)
+        : removing ? await submitRemoval(kind, slug, dupLink, note, final)
+        : await submitEdit(kind, slug, values, note, final);
       if (r) setResult(r);
     });
   }
@@ -81,7 +86,59 @@ export default function EditEntry({ kind, slug, name, tag, cover, round, initial
   const nameOf = (c: Change) => c.label;
   const left = allowance.left == null ? "" : `${allowance.left} left this month`;
 
-  const panel = (
+  // The link must be a musicvolu.me page of the same type (any release for a release), not this one.
+  const noun = { artist: "an artist", release: "a release", song: "a song" }[kind];
+  const target = dupLink.trim() ? parseEntryLink(dupLink, typeof window === "undefined" ? undefined : window.location.host) : null;
+  const linkOk = !!target && target.kind === kind && target.slug !== slug;
+  const linkHint = !dupLink.trim() || linkOk ? null
+    : target && target.kind !== kind ? `This is ${noun} page, so link ${noun} page.`
+    : target ? "That's this page. Link the page this one duplicates." : `Paste the link to ${noun} page on musicvolu.me.`;
+  const openRemoval = (on: boolean) => { setRemoving(on); setResult(undefined); };
+
+  const removalPanel = (
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="text-[18px] font-semibold">Submit this page for removal</h2>
+        <button type="button" onClick={() => openRemoval(false)} className="inline-flex shrink-0 items-center gap-1.5 pt-[5px] text-[12px] font-medium tracking-[0.08em] text-white/70 hover:text-white">
+          CLOSE <XIcon />
+        </button>
+      </div>
+      <p className="mt-3 text-[14px] text-white/55">This will remove this page from the Musicvolu.me database.</p>
+      <div className="my-5 border-t border-white/12" />
+      <label htmlFor="dup-link" className="field-label block text-white/80">Musicvolu.me link</label>
+      <input id="dup-link" value={dupLink} onChange={(e) => setDupLink(e.target.value)} maxLength={500} inputMode="url" spellCheck={false} autoComplete="off"
+        placeholder="Paste the link to the page this page is a duplicate of." aria-invalid={!!errors.duplicateOf}
+        className={`mt-3 h-[40px] w-full rounded-[6px] border bg-transparent px-3 text-[14px] outline-none placeholder:text-white/40 focus:border-white/80 ${errors.duplicateOf ? "border-[#eb544d]" : "border-white/30"}`} />
+      {errors.duplicateOf ? <p role="alert" className="mt-1.5 text-[12px] text-[#ff8a80]">{errors.duplicateOf}</p>
+        : linkHint && <p className="mt-1.5 text-[12px] text-white/50">{linkHint}</p>}
+      <label htmlFor="edit-note" className="field-label mt-5 block text-white/80">Note for editors</label>
+      <textarea id="edit-note" ref={noteRef} value={note} onChange={(e) => setNote(e.target.value)} maxLength={4000} rows={3}
+        placeholder="Leave any relevant notes for the editors here."
+        className="mt-3 min-h-[86px] w-full resize-y rounded-[6px] border border-white/30 bg-transparent px-3 py-2.5 text-[14px] leading-snug outline-none placeholder:text-white/40 focus:border-white/80" />
+      <p className="mt-3 text-[13px] text-white/55">
+        {outOfEdits ? `You've used all ${allowance.limit} edits this month. They reset on the 1st.` : <>Counts as 1 edit{left && ` · ${left}`}</>}
+      </p>
+      {result?.error && <p role="alert" className="mt-3 rounded-[6px] border border-[#eb544d]/60 bg-[#eb544d]/10 px-3 py-2 text-[13px] text-[#ffb3ad]">{result.error}</p>}
+      <button type="button" onClick={() => submit()} disabled={busy || !linkOk || outOfEdits}
+        className="mt-4 rounded-full bg-white px-4 py-2 text-[14px] font-medium text-black hover:bg-white/85 disabled:opacity-50 max-md:w-full max-md:py-3 max-md:text-[16px]">
+        {busy && !pushing ? "Submitting…" : "Submit for review"}
+      </button>
+      {pushColor && (
+        <button type="button" onClick={() => submit(true)} disabled={busy || !linkOk || outOfEdits} style={{ background: pushColor }}
+          className="mt-2.5 block rounded-full px-4 py-2 text-[14px] font-medium text-black hover:opacity-85 disabled:opacity-50 max-md:w-full max-md:py-3 max-md:text-[16px]">
+          {busy && pushing ? "Sending…" : "Push to final review"}
+        </button>
+      )}
+    </>
+  );
+
+  const removalLink = !revise && !removing && (
+    <button type="button" onClick={() => openRemoval(true)} className="mt-4 text-left text-[13px] leading-snug text-white/70 underline underline-offset-2 hover:text-white">
+      This page is a duplicate. Suggest removal of this page from the Musicvolu.me database.
+    </button>
+  );
+
+  const editPanel = (
     <>
       <h2 className="text-[18px] font-semibold">Your changes</h2>
       {count === 0 ? (
@@ -122,6 +179,7 @@ export default function EditEntry({ kind, slug, name, tag, cover, round, initial
       )}
     </>
   );
+  const panel = removing ? removalPanel : editPanel;
 
   return (
     <>
@@ -223,7 +281,10 @@ export default function EditEntry({ kind, slug, name, tag, cover, round, initial
           </div>
 
           <aside className="hidden w-[330px] shrink-0 md:block">
-            <div className="sticky top-[170px] mt-9 rounded-[12px] border border-white/15 px-5 py-6">{panel}</div>
+            <div className="sticky top-[170px] mt-9">
+              <div className="rounded-[12px] border border-white/15 px-5 py-6">{panel}</div>
+              {removalLink}
+            </div>
           </aside>
         </div>
       </main>
@@ -242,6 +303,7 @@ export default function EditEntry({ kind, slug, name, tag, cover, round, initial
             className="max-h-[88dvh] w-full animate-[sheet-up_.2s_ease-out] overflow-y-auto rounded-t-[14px] border-t border-white/15 bg-[#161617] px-5 pt-5 pb-[max(env(safe-area-inset-bottom),20px)]">
             <div className="mb-3 flex justify-end"><button type="button" onClick={() => setSheet(false)} className="text-[14px] text-white/60">Keep editing</button></div>
             {panel}
+            {removalLink && <div className="mt-2">{removalLink}</div>}
           </div>
         </div>
       )}

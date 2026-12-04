@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { moveSubmission, prepareCover, publishSubmission } from "@/app/review/actions";
 
 type Move = Parameters<typeof moveSubmission>[1];
-export type Button = { move: Move | "publish"; label: string; style: "danger" | "outline" | "primary"; disabled?: boolean; title?: string };
+export type Button = { move: Move | "publish"; label: string; style: "danger" | "outline" | "primary" | "delete"; disabled?: boolean; title?: string };
 
 export default function Decide({ number, buttons, note, locked, cover = false, queue }: { number: number; buttons: Button[]; note?: string; locked?: string; cover?: boolean; queue?: string }) {
   const router = useRouter();
@@ -38,7 +38,9 @@ export default function Decide({ number, buttons, note, locked, cover = false, q
       });
     }
     if (b.move === "publish") {
-      if (!confirm("Publish this? It goes live in the catalog straight away, logged under your name.")) return;
+      const removal = b.style === "delete";
+      if (!confirm(removal ? "Delete this duplicate? The page is removed from musicvolu.me and from search on both sites, and its address goes to the primary page."
+        : "Publish this? It goes live in the catalog straight away, logged under your name.")) return;
       setErr(null);
       return start(async () => {
         const r = await publishSubmission(number);
@@ -56,8 +58,10 @@ export default function Decide({ number, buttons, note, locked, cover = false, q
     danger: "border border-[#eb544d] text-[#ff8a80] hover:bg-[#eb544d]/10",
     outline: "border border-white/60 hover:bg-white/10",
     primary: "bg-white font-medium text-black hover:bg-white/85",
+    delete: "bg-[#ff2d2d] font-medium text-white hover:bg-[#e01f1f]",
   })[s];
-  const left = buttons.filter((b) => b.style !== "primary"), right = buttons.filter((b) => b.style === "primary");
+  const main = (b: Button) => b.style === "primary" || b.style === "delete";
+  const left = buttons.filter((b) => !main(b)), right = buttons.filter(main);
   const btn = (b: Button) => (
     <button key={b.move} type="button" disabled={busy || b.disabled || !!locked} title={b.title} onClick={() => go(b)}
       className={`rounded-full px-4 py-2 text-[15px] disabled:opacity-40 max-md:flex-1 ${cls(b.style)}`}>{b.label}</button>
@@ -87,7 +91,7 @@ export default function Decide({ number, buttons, note, locked, cover = false, q
         </div>
       )}
       {err && <p role="alert" className="mt-3 text-[13px] text-[#ff8a80]">{err}</p>}
-      {live && <p role="status" className="mt-3 text-[14px] text-[#7ad98f]">Published. <Link href={live} className="underline">See it live</Link></p>}
+      {live && <p role="status" className="mt-3 text-[14px] text-[#7ad98f]">{buttons.some((b) => b.style === "delete") ? <>Deleted. <Link href={live} className="underline">See the primary page</Link></> : <>Published. <Link href={live} className="underline">See it live</Link></>}</p>}
     </div>
   );
 }

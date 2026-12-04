@@ -38,6 +38,7 @@ function show(v: unknown): string {
 /** A submission's changes ({field: {from, to}}) as rows. Tracklists collapse to a count. */
 export function changeRows(changes: Record<string, { from?: unknown; to?: unknown }>): FieldChange[] {
   return Object.entries(changes ?? {}).map(([k, c]) => {
+    if (k === "duplicateOf") return { label: "Duplicate of", was: "", now: String((c?.to as { name?: string } | undefined)?.name ?? "") };
     if (k === "tracks" && Array.isArray(c?.to)) {
       const before = Array.isArray(c.from) ? c.from.length : 0;
       return { label: "Tracklist", was: before ? `${before} tracks` : "", now: `${(c.to as unknown[]).length} tracks` };

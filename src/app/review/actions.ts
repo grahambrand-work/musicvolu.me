@@ -120,6 +120,20 @@ export async function publishSubmission(number: number, coverSha?: string): Prom
   if (!v) return { error: "You've been signed out. Log in again." };
   if (!can.publish(v)) return { error: "Only a tier 3 editor or an admin can publish." };
   const sql = db()!;
+  // A duplicate removal: "Delete duplicate" hides the page and points it at the primary.
+  const [d] = await sql<{ removal: boolean }[]>`select changes ? 'duplicateOf' as removal from musicvolume.submissions where number = ${number}`;
+  if (d?.removal) {
+    try {
+      const [{ r }] = await sql<{ r: { type: string; slug: string } }[]>`select musicvolume.remove_duplicate(${number}, ${v.id}) as r`;
+      revalidatePath("/", "layout");
+      return { href: `/${r.type}/${r.slug}` };
+    } catch (e) {
+      const err = e as { code?: string; message?: string };
+      if (err.code === "P0001" && err.message) return { error: err.message };
+      console.error("remove duplicate", number, err.message);
+      return { error: "Deleting failed. Nothing was changed. Try again, or tell an admin." };
+    }
+  }
   const [c] = await sql<{ has_cover: boolean; sha: string | null }[]>`
     select changes ? 'cover' as has_cover, cover_stored->>'sha' as sha from musicvolume.submissions where number = ${number}`;
   if (c?.has_cover && (!c.sha || c.sha !== coverSha)) return { error: "Check the cover again before publishing." };
