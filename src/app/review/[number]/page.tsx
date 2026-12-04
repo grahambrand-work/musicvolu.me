@@ -16,6 +16,7 @@ import { Cover, Tag } from "@/components/ui";
 import { describeChanges, FIELDS, parseDuration, type Change, type CreditRow, type Kind, type MemberRow, type TrackRow, type Values } from "@/lib/edits";
 import MemberChips from "@/components/MemberChips";
 import SizedImage from "@/components/review/SizedImage";
+import RowsToggle from "@/components/review/RowsToggle";
 import { isUpload } from "@/lib/uploads";
 import { duration } from "@/lib/format";
 import type { PickedArtist } from "@/lib/newEntry";
@@ -44,7 +45,6 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
   if (!s) notFound();
 
   const queue: Queue = (QUEUES.find((q) => q.key === sp.q)?.key ?? (s.status === "final_review" && can.publish(v) ? "final" : "needs"));
-  const only = sp.only === "changes";
   const [cards, counts, comments, last, live] = await Promise.all([
     getCards(v, queue === "needs" ? { stage: "needs_review", limit: 50 } : queue === "final" ? { stage: "final_review", limit: 50 } : queue === "mine" ? { mine: true, limit: 50 } : { mentions: true, limit: 50 }),
     getCounts(v),
@@ -60,7 +60,8 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
   const agoOf = Object.fromEntries(comments.map((c) => [c.id, ago(c.createdAt)]));
   const byField = (k: string | null) => comments.filter((c) => c.field === k);
   const rows = s.kind === "edit" ? editRows(s, live?.values ?? null) : newRows(s);
-  const shownRows = only ? rows.filter((r) => r.changed) : rows;
+  const relevant = (r: Row) => r.changed || byField(r.key).length > 0;
+  const hiddenCount = rows.filter((r) => !relevant(r)).length;
   const tag = self?.tag ?? (s.entityType === "release" ? String(s.changes.type?.to ?? "Release") : s.entityType);
   const decide = buttonsFor(v, s, last);
 
@@ -107,8 +108,6 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
               {s.kind === "edit" && !reviseBlock(v, s, last && last.id !== v.id ? last : null) && (
                 <Link href={`/submission/${s.number}/edit`} className="rounded-full border border-teal/70 px-3.5 py-[6px] text-[14px] text-teal hover:bg-teal/10">Change edit</Link>
               )}
-              <Link href={`/review/${s.number}?${new URLSearchParams({ ...(sp.q ? { q: String(sp.q) } : {}) })}`} className={`rounded-full border px-3.5 py-[6px] text-[14px] ${!only ? "border-white bg-white text-black" : "border-white/50"}`}>All fields</Link>
-              <Link href={`/review/${s.number}?${new URLSearchParams({ only: "changes", ...(sp.q ? { q: String(sp.q) } : {}) })}`} className={`rounded-full border px-3.5 py-[6px] text-[14px] ${only ? "border-white bg-white text-black" : "border-white/50"}`}>Changes only</Link>
             </div>
           </div>
 
@@ -119,11 +118,12 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
               {s.kind === "edit" && <span className="field-label">Live now</span>}
               <span className="field-label">{s.kind === "edit" ? "Suggested" : "New entry"}</span>
             </div>
-            {shownRows.map((r) => {
+            <RowsToggle hidden={hiddenCount}>
+            {rows.map((r) => {
               const thread = byField(r.key);
               const canThread = can.comment(v) || thread.length > 0;
               return (
-                <details key={r.key} id={`f-${r.key}`} open={thread.length > 0} className="group border-b border-hair">
+                <details key={r.key} id={`f-${r.key}`} open={thread.length > 0} className={`group border-b border-hair ${relevant(r) ? "" : "hidden group-data-[all=true]/rows:block"}`}>
                   <summary className={`grid cursor-pointer list-none gap-x-4 gap-y-1 py-3 md:items-baseline [&::-webkit-details-marker]:hidden ${s.kind === "edit" ? "md:grid-cols-[150px_1fr_1fr_40px]" : "md:grid-cols-[150px_1fr_40px]"} px-3 ${r.changed ? "rounded-[4px] bg-teal/6 max-md:border max-md:border-teal/40" : ""}`}>
                     <span className="field-label flex items-center justify-between">{r.label}
                       {canThread && <span className="inline-flex items-center gap-1 text-[12px] text-teal md:hidden"><CommentIcon size={13} />{thread.length || ""}</span>}
@@ -150,9 +150,7 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
                 </details>
               );
             })}
-            {only && rows.length > shownRows.length && (
-              <p className="mt-3 text-[13px] text-white/50">{rows.length - shownRows.length} unchanged fields hidden · <Link href={`/review/${s.number}`} className="underline">Show all</Link></p>
-            )}
+            </RowsToggle>
           </div>
 
           {s.dependsOn && (
