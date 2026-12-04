@@ -1,13 +1,13 @@
 // A song. Figma: "Song · Royals · view".
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Header from "@/components/Header";
 import EditMode from "@/components/EditMode";
 import { getViewer } from "@/lib/viewer";
 import { Dot, EntryPage, ReleaseList } from "@/components/Entry";
 import { FieldRows, NoDatabase, SectionLabel } from "@/components/ui";
-import { getSong } from "@/lib/catalog";
+import { getSong, primaryFor } from "@/lib/catalog";
 import { duration, genreList } from "@/lib/format";
 
 const KIND: Record<string, string> = { original: "Original", remix: "Remix", acoustic: "Acoustic version", "re-recording": "Re-recording" };
@@ -24,6 +24,9 @@ export default async function SongPage({ params, searchParams }: PageProps<"/son
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const s = await getSong(slug);
   if (s === null) notFound();
+  const merged = await primaryFor("song", slug);
+  if (merged === "gone") notFound();
+  if (merged) redirect(merged);
   if (s && str("edit")) {
     return (
       <EditMode kind="song" slug={slug} focus={str("focus")}>

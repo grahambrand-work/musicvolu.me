@@ -49,7 +49,10 @@ export type Person = { username: string; role: Viewer["role"]; tier: Viewer["tie
  * Editors: until it's published (final review: tier 3 editors and admins), not their own,
  * and not over a decision made by a higher tier.
  */
-export function reviseBlock(v: Who & { username: string }, s: { status: string; author: Person }, last: Person | null): string | null {
+export function reviseBlock(v: Who & { username: string }, s: { status: string; author: Person; changes?: Record<string, unknown> }, last: Person | null): string | null {
+  // A removal is only its link and note: reject it and send a new one if the link is wrong.
+  if (s.changes?.duplicateOf) return "A duplicate removal can't be changed. Reject it and suggest a new one if the link is wrong.";
+  if (s.changes?.moveToArtist) return "A move to another artist can't be changed here. Publish it, then suggest edits to the release.";
   if (s.author.username === v.username) {
     return ["needs_review", "changes_requested"].includes(s.status) ? null
       : s.status === "in_review" || s.status === "final_review" ? "An editor is reviewing it, so it can't be changed right now. Leave a comment instead." : "It's closed, so it can't be changed.";
@@ -69,7 +72,7 @@ export type Card = {
 };
 
 const FIELD_LABEL: Record<string, string> = Object.fromEntries(
-  Object.values(FIELDS).flat().map((f) => [f.key, f.label]).concat([["tracks", "Tracklist"], ["credits", "Credits"], ["members", "Members"]]),
+  Object.values(FIELDS).flat().map((f) => [f.key, f.label]).concat([["tracks", "Tracklist"], ["credits", "Credits"], ["members", "Members"], ["duplicateOf", "Duplicate of"], ["moveToArtist", "Artist"]]),
 );
 export const fieldLabel = (k: string) => FIELD_LABEL[k] ?? k;
 
@@ -83,6 +86,8 @@ export function summary(r: { kind: string; entity_type: Kind; changes: Record<st
     return `New ${type}`;
   }
   const keys = Object.keys(r.changes);
+  if (r.changes.duplicateOf) return `Remove duplicate ${NOUN[r.entity_type]}`;
+  if (r.changes.moveToArtist) return `Move to ${String((r.changes.moveToArtist.to as { name?: string } | null)?.name ?? "another artist")}`;
   if (keys.length === 1 && Array.isArray(r.changes[keys[0]].to) && (keys[0] === "credits" || keys[0] === "tracks" || keys[0] === "members")) {
     return `${fieldLabel(keys[0])} · ${keys.length} field`;
   }

@@ -1,13 +1,13 @@
 // An album, EP, single, live album or compilation. Figma: "Album · Melodrama · view".
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Header from "@/components/Header";
 import EditMode from "@/components/EditMode";
 import { getViewer } from "@/lib/viewer";
 import { Dot, EntryPage } from "@/components/Entry";
 import { FieldRows, NoDatabase, SectionLabel } from "@/components/ui";
-import { getRelease } from "@/lib/catalog";
+import { getRelease, primaryFor } from "@/lib/catalog";
 import { duration, genreList, isoDate, plural, totalDuration, trackNo } from "@/lib/format";
 
 export async function generateMetadata({ params }: PageProps<"/release/[slug]">): Promise<Metadata> {
@@ -21,6 +21,9 @@ export default async function ReleasePage({ params, searchParams }: PageProps<"/
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const r = await getRelease(slug);
   if (r === null) notFound();
+  const merged = await primaryFor("release", slug);
+  if (merged === "gone") notFound();
+  if (merged) redirect(merged);
   if (r && str("edit")) return <EditMode kind="release" slug={slug} focus={str("focus")} tag={r.type} />;
   const viewer = await getViewer();
   const discs = r ? new Set(r.tracks.map((t) => t.disc)).size : 0;

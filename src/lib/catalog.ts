@@ -228,6 +228,7 @@ export const getArtist = cache(async (slug: string): Promise<Artist | null | und
              (select count(*) from public.tracks t where t.release_id = r.id)::int as tracks
         from public.releases r
        where r.has_page and r.edition_of is null
+         and not exists (select 1 from public.catalog_removed cr where cr.id = r.id)
          -- Two indexed lookups (their own releases, and ones they're credited on). An "or" here
          -- read all 5 million releases: about 2 seconds per artist page and search preview.
          and r.id in (select x.id from public.releases x where x.artist_id = ${a.id}
@@ -306,6 +307,7 @@ export const getSong = cache(async (slug: string): Promise<Song | null | undefin
              coalesce(p.year, r.year) as year, t.track_no, coalesce(p.cover_small_url, r.cover_small_url, p.cover_url, r.cover_url) as cover
         from public.tracks t join public.releases r on r.id = t.release_id left join public.releases p on p.id = r.edition_of
        where t.song_id = ${s.id}
+         and not exists (select 1 from public.catalog_removed cr where cr.id = coalesce(p.id, r.id))
        order by coalesce(p.id, r.id), (r.edition_of is null) desc, t.track_no`,
     sql<{ id: string | null }[]>`select musicbrainz_recording_id as id from public.tracks where song_id = ${s.id} and musicbrainz_recording_id is not null limit 1`,
     historyFor("song", s.id),
@@ -337,4 +339,23 @@ export async function searchArtist(artistSlug: string, raw: string): Promise<Hit
   if (raw.trim().length < 2) return null;
   const rows = await sql<DbHit[]>`select * from public.search_artist(${raw}, ${artistSlug}, 12)`;
   return rows.map(toHit);
+}
+
+const TABLE = { artist: "artists", release: "releases", song: "songs" } as const;
+
+/**
+ * A removed page (public.catalog_removed): the address of the page it was merged into, so its
+ * old address forwards there, or "gone" when it was deleted outright (a deleted artist's release
+ * that wasn't kept). Null for every other page.
+ */
+export async function primaryFor(kind: keyof typeof TABLE, slug: string): Promise<string | "gone" | null> {
+  const sql = db();
+  if (!sql) return null;
+  const t = sql(`public.${TABLE[kind]}`);
+  const [r] = await sql<{ slug: string | null }[]>`
+    select p.slug from ${t} d
+      join public.catalog_removed cr on cr.id = d.id
+      left join ${t} p on p.id = cr.primary_id
+     where d.slug = ${slug}`.catch(() => []);
+  return !r ? null : r.slug ? `/${kind}/${r.slug}` : "gone";
 }

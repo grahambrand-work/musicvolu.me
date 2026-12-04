@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { lastDecision, reviseBlock } from "@/lib/review";
-import { countChanges, describeChanges, normalize, validate, type ArtistValues, type Kind, type Values } from "@/lib/edits";
+import { countChanges, describeChanges, normalize, parseEntryLink, validate, type ArtistValues, type DuplicateOf, type Kind, type Values } from "@/lib/edits";
+import { primaryFor } from "@/lib/catalog";
 import { getEditable, getSubmission, OutOfEdits, resolveMembers, saveSubmission } from "@/lib/submissions";
 import { getViewer } from "@/lib/viewer";
 import { CoverError, fetchCover } from "@/lib/coverFetch";
@@ -52,6 +53,48 @@ export async function submitEdit(kind: Kind, slug: string, after: Values, note: 
     if (e instanceof OutOfEdits) return { error: "You've used all your edits for this month. They reset on the 1st." };
     console.error("submitEdit", e);
     return { error: "Couldn't save your edit. Try again in a moment." };
+  }
+  redirect(`/${kind}/${entry.slug}?submitted=${number}`);
+}
+
+/**
+ * "This page is a duplicate" (Graham, 2026-12-04): asks for this page to be removed in favour of
+ * the page linked. The link must be a musicvolu.me page of the same type (an artist for an
+ * artist; any release for a release; a song for a song), not this page, and not one already
+ * removed. Saved as an edit whose only change is duplicateOf; "Delete duplicate" in final
+ * review removes the page (musicvolume.remove_duplicate).
+ */
+export async function submitRemoval(kind: Kind, slug: string, link: string, note: string, final = false): Promise<SubmitResult> {
+  if (!KINDS.includes(kind)) return { error: "Something went wrong. Reload the page and try again." };
+  const viewer = await getViewer();
+  if (!viewer) return { error: "You've been signed out. Log in again to submit." };
+  const entry = await getEditable(kind, slug);
+  if (!entry) return { error: "This entry no longer exists." };
+
+  const bad = (msg: string): SubmitResult => ({ error: "Fix the highlighted fields first.", fields: { duplicateOf: msg } });
+  const siteHost = (() => { try { return new URL(process.env.SITE_URL ?? "").host; } catch { return undefined; } })();
+  const target = parseEntryLink(link, siteHost);
+  if (!target) return bad("Paste the link to a page on musicvolu.me, like https://musicvolu.me/" + kind + "/…");
+  const noun = { artist: "an artist", release: "a release", song: "a song" }[kind];
+  if (target.kind !== kind) return bad(`This is ${noun} page, so link ${noun} page.`);
+  const merged = await primaryFor(kind, target.slug);
+  if (merged === "gone") return bad("That page was deleted. Link another page.");
+  if (merged) return bad(`That page was already removed as a duplicate. Link the page it now goes to: musicvolu.me${merged}`);
+  const primary = await getEditable(kind, target.slug);
+  if (!primary) return bad("There's no page at that link. Check it opens on musicvolu.me.");
+  if (primary.id === entry.id) return bad("That's this page. Link the page this one duplicates.");
+
+  const duplicateOf: DuplicateOf = { type: kind, id: primary.id, slug: primary.slug, name: primary.name };
+  const text = note.trim().slice(0, 4000) || null;
+  let number: number;
+  try {
+    number = await saveSubmission(viewer, {
+      kind: "edit", entityType: kind, entityId: entry.id, entityName: entry.name, changes: { duplicateOf: { to: duplicateOf } }, note: text, final,
+    });
+  } catch (e) {
+    if (e instanceof OutOfEdits) return { error: "You've used all your edits for this month. They reset on the 1st." };
+    console.error("submitRemoval", e);
+    return { error: "Couldn't save it. Try again in a moment." };
   }
   redirect(`/${kind}/${entry.slug}?submitted=${number}`);
 }

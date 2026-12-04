@@ -1,7 +1,7 @@
 // An artist. Figma: "Artist · Lorde · view".
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Header from "@/components/Header";
 import EditMode from "@/components/EditMode";
 import { getViewer } from "@/lib/viewer";
@@ -9,7 +9,7 @@ import { Dot, EntryPage } from "@/components/Entry";
 import DiscographySearch from "@/components/DiscographySearch";
 import { PlusIcon } from "@/components/icons";
 import { Cover, FieldRows, NoDatabase, SectionLabel } from "@/components/ui";
-import { getArtist } from "@/lib/catalog";
+import { getArtist, primaryFor } from "@/lib/catalog";
 import { genreList, plural } from "@/lib/format";
 
 export async function generateMetadata({ params }: PageProps<"/artist/[slug]">): Promise<Metadata> {
@@ -23,6 +23,9 @@ export default async function ArtistPage({ params, searchParams }: PageProps<"/a
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const a = await getArtist(slug);
   if (a === null) notFound();
+  const merged = await primaryFor("artist", slug);
+  if (merged === "gone") notFound();
+  if (merged) redirect(merged);
   if (a && str("edit")) {
     return (
       <EditMode kind="artist" slug={slug} focus={str("focus")}>

@@ -33,7 +33,7 @@ export default async function SubmissionPage({ params, searchParams }: PageProps
   const open = OPEN.includes(s.status);
   const viewer = await getViewer();
   const mine = !!viewer && viewer.username === s.author.username;
-  const canChange = mine && s.kind === "edit" && ["needs_review", "changes_requested"].includes(s.status);
+  const canChange = mine && s.kind === "edit" && !s.changes.duplicateOf && ["needs_review", "changes_requested"].includes(s.status);
 
   return (
     <>
@@ -69,14 +69,14 @@ export default async function SubmissionPage({ params, searchParams }: PageProps
             </div>
             <h1 className="mt-2 font-mono text-[28px] leading-[1.1] font-bold break-words md:text-[40px]">{s.entityName}</h1>
             <p className="mt-2 text-[14px] text-white/70">
-              #{s.number} · {s.kind === "new" ? `New ${NOUN[s.entityType]}` : <>Edits to <Link href={`/${s.entityType}/${s.entitySlug}`} className="underline">this {NOUN[s.entityType]}</Link></>}
+              #{s.number} · {s.kind === "new" ? `New ${NOUN[s.entityType]}` : s.changes.duplicateOf ? <>Removal of <Link href={`/${s.entityType}/${s.entitySlug}`} className="underline">this {NOUN[s.entityType]}</Link></> : <>Edits to <Link href={`/${s.entityType}/${s.entitySlug}`} className="underline">this {NOUN[s.entityType]}</Link></>}
               {" "}· by <span className="font-mono" style={{ color: tierColor(s.author) }} title={roleLabel(s.author)}>{s.author.username}</span> · {shortDate(s.createdAt)}
             </p>
           </div>
         </div>
 
         <div className="mt-10 flex flex-col gap-10">
-          {s.kind === "new" ? <NewDetails s={s} /> : <EditDetails s={s} />}
+          {s.kind === "new" ? <NewDetails s={s} /> : s.changes.duplicateOf || s.changes.moveToArtist ? <RemovalDetails s={s} /> : <EditDetails s={s} />}
 
           {s.dependsOn && (
             <section>
@@ -157,6 +157,32 @@ function NewDetails({ s }: { s: Submission }) {
         </section>
       )}
     </>
+  );
+}
+
+/** "This page is a duplicate": the page it was linked to. */
+function RemovalDetails({ s }: { s: Submission }) {
+  const move = s.changes.moveToArtist as { from?: { name?: string }; to?: { slug?: string; name?: string } } | undefined;
+  if (move) {
+    return (
+      <section>
+        <SectionLabel>Suggested move</SectionLabel>
+        <p className="border-t border-rule pt-3 text-[14px]">
+          Its artist, <span className="font-mono">{move.from?.name}</span>, was deleted as a duplicate. Move this release to{" "}
+          {move.to?.slug ? <Link href={`/artist/${move.to.slug}`} className="font-mono underline">{move.to.name}</Link> : <span className="font-mono">{move.to?.name}</span>}.
+        </p>
+      </section>
+    );
+  }
+  const to = s.changes.duplicateOf?.to as { slug?: string; name?: string } | undefined;
+  return (
+    <section>
+      <SectionLabel>Suggested removal</SectionLabel>
+      <p className="border-t border-rule pt-3 text-[14px]">
+        Remove this {NOUN[s.entityType]} as a duplicate of{" "}
+        {to?.slug ? <Link href={`/${s.entityType}/${to.slug}`} className="font-mono underline">{to.name}</Link> : <span className="font-mono">{to?.name}</span>}.
+      </p>
+    </section>
   );
 }
 

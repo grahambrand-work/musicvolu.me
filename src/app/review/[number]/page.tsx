@@ -13,7 +13,7 @@ import { Dot, Name, QueueRow } from "@/components/review/ReviewCard";
 import Votes from "@/components/review/Votes";
 import { CommentIcon } from "@/components/icons";
 import { Cover, Tag } from "@/components/ui";
-import { describeChanges, FIELDS, parseDuration, type Change, type CreditRow, type Kind, type MemberRow, type TrackRow, type Values } from "@/lib/edits";
+import { describeChanges, FIELDS, memberKey, parseDuration, type Change, type CreditRow, type DuplicateOf, type Kind, type MemberRow, type TrackRow, type Values } from "@/lib/edits";
 import MemberChips from "@/components/MemberChips";
 import SizedImage from "@/components/review/SizedImage";
 import RowsToggle from "@/components/review/RowsToggle";
@@ -22,7 +22,7 @@ import { duration } from "@/lib/format";
 import type { PickedArtist } from "@/lib/newEntry";
 import { ago, can, fieldLabel, getCards, getComments, getCounts, lastDecision, STATUS_LABEL, type Card, type Comment, type Person, reviseBlock } from "@/lib/review";
 import { roleLabel, tierColor } from "@/lib/roles";
-import { getEditable, getSubmission, type Submission } from "@/lib/submissions";
+import { getEditable, getEditableById, getSubmission, ownReleaseCount, type Submission } from "@/lib/submissions";
 import { getViewer, type Viewer } from "@/lib/viewer";
 
 export async function generateMetadata({ params }: PageProps<"/review/[number]">): Promise<Metadata> {
@@ -52,6 +52,14 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
     lastDecision(s.id),
     s.kind === "edit" && s.entitySlug ? getEditable(s.entityType, s.entitySlug) : Promise.resolve(null),
   ]);
+  // "This page is a duplicate": the page it duplicates (the primary), read live.
+  const dupOf = s.kind === "edit" ? (s.changes.duplicateOf?.to as DuplicateOf | undefined) : undefined;
+  const [primary, ownReleases] = dupOf ? await Promise.all([
+    getEditableById(s.entityType, dupOf.id),
+    s.entityType === "artist" && s.entityId ? ownReleaseCount(s.entityId) : Promise.resolve(0),
+  ]) : [null, 0];
+  // A deleted artist's release, sent to review to move to the primary artist.
+  const moveTo = s.kind === "edit" ? (s.changes.moveToArtist as { from?: { name?: string; slug?: string }; to?: { name?: string; slug?: string } } | undefined) : undefined;
   const self = (await getCards(v, { stage: s.status === "published" ? "live_today" : s.status as never, limit: 200 }).catch(() => [] as Card[])).find((c) => c.id === s.id);
 
   const people: People = {};
@@ -59,7 +67,9 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
   people[s.author.username.toLowerCase()] = tierColor(s.author);
   const agoOf = Object.fromEntries(comments.map((c) => [c.id, ago(c.createdAt)]));
   const byField = (k: string | null) => comments.filter((c) => c.field === k);
-  const rows = s.kind === "edit" ? editRows(s, live?.values ?? null) : newRows(s);
+  const rows = dupOf ? removalRows(s.entityType, live?.values ?? null, primary?.values ?? null)
+    : moveTo ? editRows({ ...s, changes: { artists: { from: moveTo.from?.name ?? "", to: moveTo.to?.name ?? "" } } }, live?.values ?? null)
+    : s.kind === "edit" ? editRows(s, live?.values ?? null) : newRows(s);
   const relevant = (r: Row) => r.changed || byField(r.key).length > 0;
   const hiddenCount = rows.filter((r) => !relevant(r)).length;
   const tag = self?.tag ?? (s.entityType === "release" ? String(s.changes.type?.to ?? "Release") : s.entityType);
@@ -113,10 +123,24 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
 
           {/* Live now vs suggested */}
           <div className="mt-8">
+            {moveTo && (
+              <p className="mb-4 rounded-[6px] border border-white/20 px-3.5 py-2.5 text-[14px]">
+                Its artist, <span className="font-mono">{moveTo.from?.name}</span>, was deleted as a duplicate of{" "}
+                {moveTo.to?.slug ? <Link href={`/artist/${moveTo.to.slug}`} className="font-mono underline">{moveTo.to.name}</Link> : <span className="font-mono">{moveTo.to?.name}</span>}.
+                Publishing moves this release and its songs there; rejecting deletes it.
+              </p>
+            )}
+            {dupOf && (
+              <p className="mb-4 rounded-[6px] border border-[#eb544d]/50 bg-[#eb544d]/8 px-3.5 py-2.5 text-[14px]">
+                Suggested for removal as a duplicate of{" "}
+                {primary ? <Link href={`/${s.entityType}/${primary.slug}`} className="font-mono underline">{primary.name}</Link> : <span className="font-mono">{dupOf.name}</span>}
+                {!primary && <span className="text-white/60"> (that page no longer exists)</span>}.
+              </p>
+            )}
             <div className={`hidden gap-4 border-b border-rule px-3 pb-2.5 md:grid ${s.kind === "edit" ? "grid-cols-[150px_1fr_1fr_40px]" : "grid-cols-[150px_1fr_40px]"}`}>
               <span className="field-label">Field</span>
-              {s.kind === "edit" && <span className="field-label">Live now</span>}
-              <span className="field-label">{s.kind === "edit" ? "Suggested" : "New entry"}</span>
+              {s.kind === "edit" && <span className="field-label">{dupOf ? "Duplicate version" : "Live now"}</span>}
+              <span className="field-label">{dupOf ? "Primary version" : s.kind === "edit" ? "Suggested" : "New entry"}</span>
             </div>
             <RowsToggle hidden={hiddenCount}>
             {rows.map((r) => {
@@ -130,12 +154,13 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
                     </span>
                     {s.kind === "edit" && (
                       <span className="min-w-0 font-mono text-[15px] break-words">
-                        <span className="field-label mr-2 normal-case md:hidden">Live now</span>
-                        <span className={r.changed && r.live ? "text-white/50 line-through" : ""}>{r.live || <span className="text-white/40">—</span>}</span>
+                        <span className="field-label mr-2 normal-case md:hidden">{dupOf ? "Duplicate version" : "Live now"}</span>
+                        <span className={(r.changed || r.strike) && r.live ? "text-white/50 line-through" : ""}>{r.live || <span className="text-white/40">—</span>}</span>
                       </span>
                     )}
-                    <span className={`min-w-0 font-mono text-[15px] break-words ${r.changed ? "text-teal" : "font-sans text-[14px] text-white/45"}`}>
-                      {r.changed ? r.suggested : "No change"}
+                    <span className={`min-w-0 font-mono text-[15px] break-words ${r.changed ? "text-teal" : r.show ? "text-white/80" : "font-sans text-[14px] text-white/45"}`}>
+                      {dupOf && <span className="field-label mr-2 normal-case md:hidden">Primary version</span>}
+                      {r.changed || r.show ? r.suggested : "No change"}
                     </span>
                     <span className="hidden justify-end md:flex">
                       {canThread && <span className={`inline-flex items-center gap-1 text-[13px] ${thread.length ? "text-teal" : "text-white/35 group-hover:text-white/70"}`}><CommentIcon size={13} />{thread.length || ""}</span>}
@@ -187,11 +212,15 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
 
           {s.status === "published" && (
             <p className="mt-10 border-t border-rule pt-6 text-[15px] text-[#7ad98f]">
-              Published{last ? <> by <Name p={last} /></> : null}.{" "}
-              {s.entitySlug && <Link href={`/${s.entityType}/${s.entitySlug}`} className="underline">See it live</Link>}
+              {dupOf ? <>Deleted{last ? <> by <Name p={last} /></> : null}. This page now goes to{" "}
+                {primary ? <Link href={`/${s.entityType}/${primary.slug}`} className="underline">{primary.name}</Link> : dupOf.name}.</>
+                : <>Published{last ? <> by <Name p={last} /></> : null}.{" "}
+              {s.entitySlug && <Link href={`/${s.entityType}/${s.entitySlug}`} className="underline">See it live</Link>}</>}
             </p>
           )}
-          {decide && <div className="mt-10"><Decide number={s.number} queue={queue} {...decide} cover={"cover" in s.changes && (s.entityType === "release" || s.entityType === "artist")} /></div>}
+          {decide && <div className="mt-10"><Decide number={s.number} queue={queue} {...decide} cover={"cover" in s.changes && (s.entityType === "release" || s.entityType === "artist")}
+            removal={dupOf ? { kind: s.entityType, dupName: s.entityName, primaryName: primary?.name ?? dupOf.name, releases: ownReleases } : undefined}
+            rejectConfirm={moveTo ? `Reject this? The release is deleted, since its artist (${moveTo.from?.name}) was deleted.` : undefined} /></div>}
           <Block title="Activity">
             <ul className="flex flex-col">
               {activity(s, comments).map((e, i) => (
@@ -231,7 +260,9 @@ function StatusText({ s, last, me, reviewer }: { s: Submission; last: Person | n
   return <span className={`inline-flex items-center gap-1.5 ${color}`}><Dot status={s.status as never} />{STATUS_LABEL[s.status] ?? s.status}{extra}</span>;
 }
 
-type Row = { key: string; label: string; live: ReactNode; suggested: ReactNode; changed: boolean };
+type Row = { key: string; label: string; live: ReactNode; suggested: ReactNode; changed: boolean;
+  /** Duplicate removals: the duplicate's value is always crossed out, and the primary's always shown. */
+  strike?: boolean; show?: boolean };
 
 const text = (x: unknown) => (x == null ? "" : String(x));
 const selectLabel = (kind: Kind, key: string, value: string) => FIELDS[kind].find((f) => f.key === key)?.options?.find((o) => o.value === value)?.label ?? value;
@@ -322,6 +353,42 @@ function editRows(s: Submission, live: Values | null): Row[] {
   return rows;
 }
 
+/** A duplicate removal: every field of the duplicate (crossed out) beside the primary's. */
+function removalRows(kind: Kind, dup: Values | null, primary: Values | null): Row[] {
+  const d = (dup ?? {}) as Record<string, unknown>, p = (primary ?? {}) as Record<string, unknown>;
+  const empty = <span className="text-white/45">(empty)</span>;
+  const rows: Row[] = FIELDS[kind].filter((f) => f.type !== "readonly").map((f) => {
+    if (f.type === "image") {
+      const a = text(d[f.key]), b = text(p[f.key]);
+      return { key: f.key, label: f.label, changed: a !== b, strike: true, show: true,
+        live: a ? <CoverImg src={a} label={`Duplicate ${f.label.toLowerCase()}`} /> : "",
+        suggested: b ? <CoverImg src={b} label={`Primary ${f.label.toLowerCase()}`} /> : empty };
+    }
+    const show = (x: unknown) => (f.type === "select" ? selectLabel(kind, f.key, text(x)) : text(x));
+    const a = show(d[f.key]), b = show(p[f.key]);
+    return { key: f.key, label: f.label, live: a, suggested: b || empty, changed: a !== b, strike: true, show: true };
+  });
+  if (kind === "release") {
+    const a = (d.tracks as TrackRow[] | undefined) ?? [], b = (p.tracks as TrackRow[] | undefined) ?? [];
+    const titles = (ts: TrackRow[]) => JSON.stringify(ts.map((t) => [t.title.trim().toLowerCase(), t.duration]));
+    rows.push({ key: "tracks", label: "Tracks", live: tracksSummary(a), suggested: tracksSummary(b) || empty, changed: titles(a) !== titles(b), strike: true, show: true });
+  }
+  if (kind === "artist") {
+    const a = (d.members as MemberRow[] | undefined) ?? [], b = (p.members as MemberRow[] | undefined) ?? [];
+    if (a.length || b.length) {
+      const keys = (ms: MemberRow[]) => JSON.stringify(ms.map((m) => [memberKey(m), m.role]));
+      rows.push({ key: "members", label: "Members", live: a.length ? <MemberChips list={a} /> : "", suggested: b.length ? <MemberChips list={b} /> : empty,
+        changed: keys(a) !== keys(b), strike: true, show: true });
+    }
+  }
+  if (kind === "song") {
+    const credits = (cs: CreditRow[] | undefined) => (cs ?? []).map((c) => `${c.role}: ${c.name}`).join(", ");
+    const a = credits(d.credits as CreditRow[] | undefined), b = credits(p.credits as CreditRow[] | undefined);
+    rows.push({ key: "credits", label: "Credits", live: a, suggested: b || empty, changed: a !== b, strike: true, show: true });
+  }
+  return rows;
+}
+
 /** A new entry: every field it was sent with. */
 function newRows(s: Submission): Row[] {
   const to = (k: string) => s.changes[k]?.to;
@@ -404,10 +471,17 @@ function pick(v: Viewer, s: Submission, last: (Person & { id: string }) | null, 
       return { buttons: [reject, { move: "back_to_review", label: "Back to review", style: "primary" }], note: `Waiting on ${s.author.username} to update it`, locked };
     case "final_review":
       if (!can.publish(v)) return { buttons: [], note: "Waiting for a tier 3 editor or an admin to publish." };
+      if (s.changes.duplicateOf) {
+        return {
+          buttons: [reject, { move: "send_back", label: "Send back to editors", style: "outline" },
+            { move: "publish", label: "Delete duplicate", style: "delete" }],
+          note: "Deleting this page will remove it from the database. Make sure any relevant information contained on this page has already been carried over to the primary entry.", locked,
+        };
+      }
       return {
         buttons: [reject, { move: "send_back", label: "Send back to editors", style: "outline" },
           { move: "publish", label: "Publish", style: "primary" }],
-        note: "Publishing makes it live and logs it under your name", locked,
+        note: s.changes.moveToArtist ? "Publishing moves this release to the primary artist. Rejecting deletes it" : "Publishing makes it live and logs it under your name", locked,
       };
   }
   return null;

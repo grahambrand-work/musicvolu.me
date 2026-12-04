@@ -277,3 +277,22 @@ export const SUGGEST: Record<"country" | "language", string[]> = {
 
 /** 2017, 2017-06 or 2017-06-16. */
 export const isPartialDate = (s: string) => /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/.test(s);
+
+/** "This page is a duplicate": the page it duplicates (the primary), stored as changes.duplicateOf.to. */
+export type DuplicateOf = { type: Kind; id: string; slug: string; name: string };
+
+/**
+ * The page a "Musicvolu.me link" points at, or null when it isn't one. Any musicvolu.me address
+ * works (with or without www, http or https; extraHost lets a test site's own address count too).
+ */
+export function parseEntryLink(raw: string, extraHost?: string): { kind: Kind; slug: string } | null {
+  let u: URL;
+  try { u = new URL(raw.trim().replace(/^(?!https?:\/\/)/i, "https://")); } catch { return null; }
+  const host = u.host.toLowerCase().replace(/^www\./, "");
+  if (host !== "musicvolu.me" && (!extraHost || host !== extraHost.toLowerCase().replace(/^www\./, ""))) return null;
+  const m = u.pathname.match(/^\/(artist|release|song)\/([^/]+)\/?$/);
+  if (!m) return null;
+  let slug: string;
+  try { slug = decodeURIComponent(m[2]); } catch { return null; }
+  return { kind: m[1] as Kind, slug };
+}
