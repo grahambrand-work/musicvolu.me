@@ -1,4 +1,4 @@
-// Account emails (confirm your address, reset your password), sent through Resend from
+// Account emails (confirm your address, reset your password) and the daily review digest, sent through Resend from
 // hello@musicvolu.me. Settings: RESEND_API_KEY and MAIL_FROM. Without a key (on your own
 // computer) the email is printed in the server log instead, so you can click the link.
 import "server-only";
@@ -52,7 +52,7 @@ function html(m: Mail) {
 <table role="presentation" width="100%" bgcolor="#000000" style="max-width:440px;background:#000" cellspacing="0" cellpadding="0">
 <tr><td style="font-size:28px;font-weight:700;color:#fff;padding-bottom:28px">musicvolu.me</td></tr>
 <tr><td style="font-size:22px;font-weight:600;color:#fff;padding-bottom:10px">${esc(m.heading)}</td></tr>
-<tr><td style="font-size:15px;line-height:1.5;color:#bdbdbd;padding-bottom:26px">${esc(m.body)}</td></tr>
+<tr><td style="font-size:15px;line-height:1.5;color:#bdbdbd;padding-bottom:26px">${esc(m.body).replace(/\n/g, "<br>")}</td></tr>
 <tr><td>${buttonImage(m) ?? `<table role="presentation" cellspacing="0" cellpadding="0"><tr><td class="btn" bgcolor="#ffffff" style="background:#fff;background-image:linear-gradient(#ffffff,#ffffff);border-radius:99px"><a class="btn" href="${esc(m.link)}" style="display:inline-block;background:#fff;background-image:linear-gradient(#ffffff,#ffffff);color:#000;text-decoration:none;font-size:15px;font-weight:500;padding:11px 26px;border-radius:99px"><span class="gm-s"><span class="gm-d">${esc(m.button)}</span></span></a></td></tr></table>`}</td></tr>
 <tr><td style="font-size:12px;line-height:1.5;color:#808080;padding-top:28px">${esc(m.footer)}</td></tr>
 </table></td></tr></table></body></html>`;
