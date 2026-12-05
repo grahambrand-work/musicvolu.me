@@ -61,9 +61,9 @@ const opts = (xs: string[]) => xs.map((x) => ({ value: x, label: x }));
 /** Listen links (Graham, 2026-12-04): Noteworthy shows a "Listen on …" button for each one filled in. */
 export const LINK_FIELDS: FieldSpec[] = [
   { key: "spotify", label: "Spotify", type: "link", max: 500, hosts: ["open.spotify.com", "spotify.com"], placeholder: "https://open.spotify.com/…" },
+  { key: "appleMusic", label: "Apple Music", type: "link", max: 500, hosts: ["music.apple.com"], placeholder: "https://music.apple.com/…" },
   { key: "soundcloud", label: "SoundCloud", type: "link", max: 500, hosts: ["soundcloud.com", "on.soundcloud.com"], placeholder: "https://soundcloud.com/…" },
   { key: "bandcamp", label: "Bandcamp", type: "link", max: 500, hosts: ["bandcamp.com"], placeholder: "https://….bandcamp.com/…" },
-  { key: "appleMusic", label: "Apple Music", type: "link", max: 500, hosts: ["music.apple.com"], placeholder: "https://music.apple.com/…" },
 ];
 const onHost = (url: string, hosts: string[]) => {
   try { const h = new URL(url).hostname.toLowerCase(); return hosts.some((x) => h === x || h.endsWith(`.${x}`)); } catch { return false; }
