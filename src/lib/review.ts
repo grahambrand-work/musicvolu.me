@@ -91,7 +91,7 @@ export function summary(r: { kind: string; entity_type: Kind; changes: Record<st
   if (keys.length === 1 && Array.isArray(r.changes[keys[0]].to) && (keys[0] === "credits" || keys[0] === "tracks" || keys[0] === "members")) {
     return `${fieldLabel(keys[0])} · ${keys.length} field`;
   }
-  // Spotify, Apple Music, SoundCloud and Bandcamp go under one name on cards (Graham, 2026-12-04).
+  // Spotify, Apple Music, Tidal, SoundCloud and Bandcamp go under one name on cards (Graham, 2026-12-04).
   const first = keys[0] && LINK_KEYS.has(keys[0]) ? "External play links" : keys.map(fieldLabel)[0];
   return `${first ?? "Edit"} · ${keys.length} field${keys.length === 1 ? "" : "s"}`;
 }

@@ -147,16 +147,18 @@ export async function suggest(raw: string): Promise<Suggestions> {
 export type Source = { from: "musicbrainz" | "user"; label: string; id: string | null };
 export type HistoryItem = { who: string; when: Date; status: string; text: string };
 
-/** Listen links (Spotify, SoundCloud, Bandcamp, Apple Music), on artists, releases and songs. Empty = none. */
-export type ListenLinks = { spotify: string; soundcloud: string; bandcamp: string; appleMusic: string };
-const NO_LINKS: ListenLinks = { spotify: "", soundcloud: "", bandcamp: "", appleMusic: "" };
+/** Listen links (Spotify, Apple Music, Tidal, SoundCloud, Bandcamp), on artists, releases and songs. Empty = none. */
+export type ListenLinks = { spotify: string; soundcloud: string; bandcamp: string; appleMusic: string; tidal: string };
+const NO_LINKS: ListenLinks = { spotify: "", soundcloud: "", bandcamp: "", appleMusic: "", tidal: "" };
 /** The listen links of one entry (none before the listen-links migration is applied). */
 async function listenLinks(table: "artists" | "releases" | "songs", id: string): Promise<ListenLinks> {
   const sql = db()!;
   const r = await extras(() => sql<{ spotify_url: string | null; soundcloud_url: string | null; bandcamp_url: string | null; apple_music_url: string | null }[]>`
     select spotify_url, soundcloud_url, bandcamp_url, apple_music_url from ${sql("public." + table)} where id = ${id}`,
     { spotify_url: null, soundcloud_url: null, bandcamp_url: null, apple_music_url: null });
-  return { spotify: r.spotify_url ?? "", soundcloud: r.soundcloud_url ?? "", bandcamp: r.bandcamp_url ?? "", appleMusic: r.apple_music_url ?? "" };
+  // Read on its own so the other four still show before the Tidal migration is applied.
+  const t = await extras(() => sql<{ tidal_url: string | null }[]>`select tidal_url from ${sql("public." + table)} where id = ${id}`, { tidal_url: null });
+  return { spotify: r.spotify_url ?? "", soundcloud: r.soundcloud_url ?? "", bandcamp: r.bandcamp_url ?? "", appleMusic: r.apple_music_url ?? "", tidal: t.tidal_url ?? "" };
 }
 export { NO_LINKS };
 
