@@ -15,7 +15,7 @@ export type CreditRow = { id: string; role: string; name: string };
 export type MemberRow = { name: string; role: string; artistId: string; slug: string; image: string };
 
 /** Listen links, on every kind of entry. */
-export type LinkValues = { spotify: string; soundcloud: string; bandcamp: string; appleMusic: string };
+export type LinkValues = { spotify: string; soundcloud: string; bandcamp: string; appleMusic: string; tidal: string };
 
 export type ReleaseValues = LinkValues & {
   title: string; artists: string; type: string; releaseDate: string;
@@ -62,6 +62,7 @@ const opts = (xs: string[]) => xs.map((x) => ({ value: x, label: x }));
 export const LINK_FIELDS: FieldSpec[] = [
   { key: "spotify", label: "Spotify", type: "link", max: 500, hosts: ["open.spotify.com", "spotify.com"], placeholder: "https://open.spotify.com/…" },
   { key: "appleMusic", label: "Apple Music", type: "link", max: 500, hosts: ["music.apple.com"], placeholder: "https://music.apple.com/…" },
+  { key: "tidal", label: "Tidal", type: "link", max: 500, hosts: ["tidal.com", "listen.tidal.com"], placeholder: "https://tidal.com/…" },
   { key: "soundcloud", label: "SoundCloud", type: "link", max: 500, hosts: ["soundcloud.com", "on.soundcloud.com"], placeholder: "https://soundcloud.com/…" },
   { key: "bandcamp", label: "Bandcamp", type: "link", max: 500, hosts: ["bandcamp.com"], placeholder: "https://….bandcamp.com/…" },
 ];
