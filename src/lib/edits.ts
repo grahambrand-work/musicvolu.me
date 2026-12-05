@@ -14,14 +14,17 @@ export type CreditRow = { id: string; role: string; name: string };
  */
 export type MemberRow = { name: string; role: string; artistId: string; slug: string; image: string };
 
-export type ReleaseValues = {
+/** Listen links, on every kind of entry. */
+export type LinkValues = { spotify: string; soundcloud: string; bandcamp: string; appleMusic: string };
+
+export type ReleaseValues = LinkValues & {
   title: string; artists: string; type: string; releaseDate: string;
   label: string; country: string; language: string; genres: string;
   /** Live: the current cover's address. Suggested: a link to the new picture (stored only once it's published). */
   cover: string;
   tracks: TrackRow[];
 };
-export type ArtistValues = {
+export type ArtistValues = LinkValues & {
   name: string; note: string; legalName: string; kind: string; born: string;
   origin: string; years: string; genres: string; aliases: string; website: string;
   /** Live: the current photo's address. Suggested: a link to a new photo (stored only once it's published). */
@@ -29,7 +32,7 @@ export type ArtistValues = {
   /** In order: the order Noteworthy and musicvolu.me show them in. */
   members: MemberRow[];
 };
-export type SongValues = {
+export type SongValues = LinkValues & {
   title: string; artists: string; duration: string; language: string; genres: string;
   credits: CreditRow[];
 };
@@ -43,7 +46,9 @@ export const CREDIT_ROLES = ["Songwriter", "Composer", "Lyricist", "Producer", "
 
 type FieldSpec = {
   key: string; label: string;
-  type: "text" | "select" | "list" | "date" | "duration" | "readonly" | "image";
+  type: "text" | "select" | "list" | "date" | "duration" | "readonly" | "image" | "link";
+  /** link: the web address it must be on (open.spotify.com…). */
+  hosts?: string[];
   options?: { value: string; label: string }[];
   /** Suggestions under a free-text box (country, language). */
   suggest?: "country" | "language";
@@ -52,6 +57,17 @@ type FieldSpec = {
 };
 
 const opts = (xs: string[]) => xs.map((x) => ({ value: x, label: x }));
+
+/** Listen links (Graham, 2026-12-04): Noteworthy shows a "Listen on …" button for each one filled in. */
+export const LINK_FIELDS: FieldSpec[] = [
+  { key: "spotify", label: "Spotify", type: "link", max: 500, hosts: ["open.spotify.com", "spotify.com"], placeholder: "https://open.spotify.com/…" },
+  { key: "soundcloud", label: "SoundCloud", type: "link", max: 500, hosts: ["soundcloud.com", "on.soundcloud.com"], placeholder: "https://soundcloud.com/…" },
+  { key: "bandcamp", label: "Bandcamp", type: "link", max: 500, hosts: ["bandcamp.com"], placeholder: "https://….bandcamp.com/…" },
+  { key: "appleMusic", label: "Apple Music", type: "link", max: 500, hosts: ["music.apple.com"], placeholder: "https://music.apple.com/…" },
+];
+const onHost = (url: string, hosts: string[]) => {
+  try { const h = new URL(url).hostname.toLowerCase(); return hosts.some((x) => h === x || h.endsWith(`.${x}`)); } catch { return false; }
+};
 
 export const FIELDS: Record<Kind, FieldSpec[]> = {
   release: [
@@ -64,6 +80,7 @@ export const FIELDS: Record<Kind, FieldSpec[]> = {
     { key: "language", label: "Language", type: "text", suggest: "language", max: 100 },
     { key: "genres", label: "Genres", type: "list", placeholder: "Separated by commas" },
     { key: "cover", label: "Cover", type: "image", max: 1000, placeholder: "Link to the cover image (https://…)" },
+    ...LINK_FIELDS,
   ],
   artist: [
     { key: "name", label: "Name", type: "text", max: 300 },
@@ -77,6 +94,7 @@ export const FIELDS: Record<Kind, FieldSpec[]> = {
     { key: "genres", label: "Genres", type: "list", placeholder: "Separated by commas" },
     { key: "aliases", label: "Also known as", type: "list", placeholder: "Other names, separated by commas" },
     { key: "website", label: "Website", type: "text", max: 300 },
+    ...LINK_FIELDS,
   ],
   song: [
     { key: "title", label: "Title", type: "text", max: 300 },
@@ -85,6 +103,7 @@ export const FIELDS: Record<Kind, FieldSpec[]> = {
     { key: "firstReleased", label: "First released", type: "readonly" },
     { key: "language", label: "Language", type: "text", suggest: "language", max: 100 },
     { key: "genres", label: "Genres", type: "list", placeholder: "Separated by commas" },
+    ...LINK_FIELDS,
   ],
 };
 
@@ -228,6 +247,7 @@ export function validate(kind: Kind, v: Values): Record<string, string> {
     if (f.type === "select" && !f.options!.some((o) => o.value === val)) err[f.key] = "Pick one from the list.";
     if (f.type === "list" && splitList(val).some((x) => x.length > 200)) err[f.key] = "One of these is too long.";
     if (f.type === "image" && val && !/^https:\/\/\S+$/i.test(val)) err[f.key] = "Paste a link that starts with https://";
+    if (f.type === "link" && val && (!/^https:\/\/\S+$/i.test(val) || !onHost(val, f.hosts ?? []))) err[f.key] = `Paste a ${f.label} link that starts with https://${f.hosts?.[0] ?? ""}`;
   }
   const nameKey = kind === "artist" ? "name" : "title";
   if (!(r[nameKey] as string)?.trim()) err[nameKey] = kind === "artist" ? "An artist needs a name." : "This needs a title.";

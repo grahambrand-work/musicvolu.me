@@ -29,7 +29,7 @@ export async function getEditable(kind: Kind, slug: string): Promise<Editable | 
       releaseDate: isoDate(r.releaseDate) || (r.year ? String(r.year) : ""),
       label: r.label ?? "", country: r.country ?? "", language: r.language ?? "",
       genres: r.genres.join(", "),
-      cover: r.cover ?? r.coverSmall ?? "",
+      cover: r.cover ?? r.coverSmall ?? "", ...r.links,
       tracks: r.tracks.map((t) => ({ id: t.id, title: t.title, duration: duration(t.duration) })),
     };
     return { id: r.id, slug: r.slug, name: r.title, cover: r.cover ?? r.coverSmall, values, fixed: {}, counts: {} };
@@ -41,7 +41,7 @@ export async function getEditable(kind: Kind, slug: string): Promise<Editable | 
       name: a.name, note: a.disambiguation ?? "", legalName: a.legalName ?? "",
       kind: a.kind === "Band" ? "Band" : "Solo artist", born: a.born ?? "", origin: a.origin ?? "", years: a.years ?? "",
       genres: a.genres.join(", "), aliases: a.aliases.join(", "), website: a.website ?? "",
-      cover: a.image ?? "",
+      cover: a.image ?? "", ...a.links,
       members: a.members.map((m) => ({ name: m.name, role: m.role ?? "", artistId: m.artistId ?? "", slug: m.slug ?? "", image: m.image ?? "" })),
     };
     return { id: a.id, slug: a.slug, name: a.name, cover: a.image, values, fixed: {}, counts: { releases: a.releases.length } };
@@ -51,7 +51,7 @@ export async function getEditable(kind: Kind, slug: string): Promise<Editable | 
   const values: SongValues = {
     title: s.title,
     artists: s.artists.filter((a) => a.role === "main").map((a) => a.name).join(", "),
-    duration: duration(s.duration), language: s.language ?? "", genres: s.genres.join(", "),
+    duration: duration(s.duration), language: s.language ?? "", genres: s.genres.join(", "), ...s.links,
     credits: s.credits.map((c, i) => ({ id: `c:${i}`, role: c.role, name: c.name })),
   };
   return {

@@ -240,7 +240,7 @@ export default function EditEntry({ kind, slug, name, tag, cover, round, initial
                       ) : (
                         <input id={id} value={raw} onChange={(e) => set(f.key, e.target.value)} placeholder={f.placeholder}
                           list={f.suggest ? `list-${f.suggest}` : undefined} autoFocus={focus === f.key}
-                          inputMode={f.type === "date" || f.type === "duration" ? "numeric" : undefined}
+                          inputMode={f.type === "date" || f.type === "duration" ? "numeric" : f.type === "link" ? "url" : undefined}
                           spellCheck={f.type === "text" || f.type === "list" ? undefined : false}
                           aria-invalid={!!err}
                           className={`${box} ${boxH} w-full ${border(changed, err)}`} />

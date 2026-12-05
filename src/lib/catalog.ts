@@ -147,13 +147,26 @@ export async function suggest(raw: string): Promise<Suggestions> {
 export type Source = { from: "musicbrainz" | "user"; label: string; id: string | null };
 export type HistoryItem = { who: string; when: Date; status: string; text: string };
 
+/** Listen links (Spotify, SoundCloud, Bandcamp, Apple Music), on artists, releases and songs. Empty = none. */
+export type ListenLinks = { spotify: string; soundcloud: string; bandcamp: string; appleMusic: string };
+const NO_LINKS: ListenLinks = { spotify: "", soundcloud: "", bandcamp: "", appleMusic: "" };
+/** The listen links of one entry (none before the listen-links migration is applied). */
+async function listenLinks(table: "artists" | "releases" | "songs", id: string): Promise<ListenLinks> {
+  const sql = db()!;
+  const r = await extras(() => sql<{ spotify_url: string | null; soundcloud_url: string | null; bandcamp_url: string | null; apple_music_url: string | null }[]>`
+    select spotify_url, soundcloud_url, bandcamp_url, apple_music_url from ${sql("public." + table)} where id = ${id}`,
+    { spotify_url: null, soundcloud_url: null, bandcamp_url: null, apple_music_url: null });
+  return { spotify: r.spotify_url ?? "", soundcloud: r.soundcloud_url ?? "", bandcamp: r.bandcamp_url ?? "", appleMusic: r.apple_music_url ?? "" };
+}
+export { NO_LINKS };
+
 export type Artist = {
   id: string; slug: string; name: string; kind: string; disambiguation: string | null;
   origin: string | null; years: string | null; image: string | null;
   legalName: string | null; aliases: string[]; genres: string[];
   members: { name: string; role: string | null; slug: string | null; artistId: string | null; image: string | null }[];
   releases: { slug: string; title: string; type: string; year: number | null; tracks: number; cover: string | null }[];
-  born: string | null; website: string | null;
+  born: string | null; website: string | null; links: ListenLinks;
   source: Source; history: HistoryItem[]; pending: number;
 };
 
@@ -163,7 +176,7 @@ export type Release = {
   artists: { name: string; slug: string }[];
   genres: string[]; editions: number;
   tracks: { id: string; disc: number; no: number | null; title: string; slug: string; duration: number | null }[];
-  label: string | null; country: string | null; language: string | null;
+  label: string | null; country: string | null; language: string | null; links: ListenLinks;
   source: Source; history: HistoryItem[]; pending: number;
 };
 
@@ -173,7 +186,7 @@ export type Song = {
   original: { title: string; slug: string } | null;
   firstReleased: number | null; genres: string[];
   appearsOn: { slug: string; title: string; type: string; year: number | null; trackNo: number | null; cover: string | null }[];
-  language: string | null; credits: { role: string; name: string }[];
+  language: string | null; credits: { role: string; name: string }[]; links: ListenLinks;
   source: Source; history: HistoryItem[]; pending: number;
 };
 
@@ -237,13 +250,14 @@ export const getArtist = cache(async (slug: string): Promise<Artist | null | und
     historyFor("artist", a.id),
   ]);
   const more = await extras(() => sql<{ born: string | null; website: string | null }[]>`select born, website from public.artists where id = ${a.id}`, { born: null, website: null });
+  const links = await listenLinks("artists", a.id);
   return {
     id: a.id, slug: a.slug, name: a.name, kind: a.kind, disambiguation: a.disambiguation, origin: a.origin, years: a.years,
     image: a.image_url,
     legalName: aliases.find((x) => x.kind === "Legal name")?.name ?? null,
     aliases: aliases.filter((x) => x.kind === "Also known as").map((x) => x.name),
     genres: genres.length ? genres.map((g) => g.name) : a.genres,
-    members, releases, ...more,
+    members, releases, ...more, links,
     source: { from: a.source === "user" ? "user" : "musicbrainz", label: "artist", id: a.musicbrainz_id },
     ...hist,
   };
@@ -273,13 +287,14 @@ export const getRelease = cache(async (slug: string): Promise<Release | null | u
   ]);
   const more = await extras(() => sql<{ label: string | null; country: string | null; language: string | null }[]>`
     select label, country, language from public.releases where id = ${r.id}`, { label: null, country: null, language: null });
+  const links = await listenLinks("releases", r.id);
   return {
     id: r.id, slug: r.slug, title: r.title, type: r.type, year: r.year, releaseDate: r.release_date,
     cover: r.cover_url, coverSmall: r.cover_small_url,
     artists: credits.length ? credits : main,
     genres: genres.length ? genres.map((g) => g.name) : r.genres,
     editions: editions[0]?.n ?? 0,
-    tracks, ...more,
+    tracks, ...more, links,
     source: { from: r.source === "user" ? "user" : "musicbrainz", label: "release group", id: r.musicbrainz_release_group_id },
     ...hist,
   };
@@ -312,9 +327,10 @@ export const getSong = cache(async (slug: string): Promise<Song | null | undefin
     sql<{ id: string | null }[]>`select musicbrainz_recording_id as id from public.tracks where song_id = ${s.id} and musicbrainz_recording_id is not null limit 1`,
     historyFor("song", s.id),
   ]);
-  const [more, credits2] = await Promise.all([
+  const [more, credits2, links] = await Promise.all([
     extras(() => sql<{ language: string | null }[]>`select language from public.songs where id = ${s.id}`, { language: null }),
     sql<{ role: string; name: string }[]>`select role, name from public.song_credits where song_id = ${s.id} order by position, created_at`.catch(() => []),
+    listenLinks("songs", s.id),
   ]);
   const appearsOn = appears.sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999) || a.title.localeCompare(b.title))
     .map((x) => ({ slug: x.slug, title: x.title, type: x.type, year: x.year, trackNo: x.track_no, cover: x.cover }));
@@ -324,7 +340,7 @@ export const getSong = cache(async (slug: string): Promise<Song | null | undefin
     original: s.orig_slug ? { title: s.orig_title!, slug: s.orig_slug } : null,
     firstReleased: appearsOn.find((x) => x.year)?.year ?? null,
     genres: genres.map((g) => g.name),
-    appearsOn, language: more.language, credits: credits2,
+    appearsOn, language: more.language, credits: credits2, links,
     source: { from: s.source === "user" ? "user" : "musicbrainz", label: "recording", id: recording[0]?.id ?? null },
     ...hist,
   };
