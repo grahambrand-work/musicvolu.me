@@ -2,7 +2,7 @@
 // board and in the queue, and everything shown on an opened card.
 import "server-only";
 import { db } from "./db";
-import { FIELDS, type Kind } from "./edits";
+import { FIELDS, LINK_FIELDS, type Kind } from "./edits";
 import type { Viewer } from "./viewer";
 
 export type Status = "needs_review" | "in_review" | "changes_requested" | "final_review" | "published" | "rejected" | "withdrawn";
@@ -91,8 +91,11 @@ export function summary(r: { kind: string; entity_type: Kind; changes: Record<st
   if (keys.length === 1 && Array.isArray(r.changes[keys[0]].to) && (keys[0] === "credits" || keys[0] === "tracks" || keys[0] === "members")) {
     return `${fieldLabel(keys[0])} · ${keys.length} field`;
   }
-  return `${keys.map(fieldLabel)[0] ?? "Edit"} · ${keys.length} field${keys.length === 1 ? "" : "s"}`;
+  // Spotify, Apple Music, SoundCloud and Bandcamp go under one name on cards (Graham, 2026-12-04).
+  const first = keys[0] && LINK_KEYS.has(keys[0]) ? "External play links" : keys.map(fieldLabel)[0];
+  return `${first ?? "Edit"} · ${keys.length} field${keys.length === 1 ? "" : "s"}`;
 }
+const LINK_KEYS = new Set(LINK_FIELDS.map((f) => f.key));
 
 /** Postgres regex for "@username" as a whole word (usernames are a-z 0-9 . _ -). */
 const mentionRe = (u: string) => `(^|[^a-z0-9._-])@${u.replace(/[.\-]/g, "\\$&")}([^a-z0-9._-]|$)`;
