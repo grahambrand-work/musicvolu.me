@@ -15,5 +15,6 @@ export const OPEN_PATHS = ["/gate", "/privacy", "/terms"];
 /** Only same-site paths are allowed as "go here next" targets. */
 export function safeNext(v: unknown): string {
   const s = typeof v === "string" ? v : "";
-  return s.startsWith("/") && !s.startsWith("//") ? s : "/";
+  // Browsers read "/\x" like "//x" (another website), so backslashes and control characters are refused too.
+  return s.startsWith("/") && !s.startsWith("//") && !/[\\\u0000-\u001f]/.test(s) ? s : "/";
 }
