@@ -1,13 +1,17 @@
 // Saving a published cover on our own storage: the "album-covers" bucket in the Noteworthy
-// Supabase (public, so both sites can show it). Needs SUPABASE_URL and
-// SUPABASE_SERVICE_ROLE_KEY in the site's settings; without them publishing a cover says so.
+// Supabase (public, so both sites can show it). Needs SUPABASE_URL and SUPABASE_UPLOAD_TOKEN in the
+// site's settings; without them publishing a cover says so.
+// SUPABASE_UPLOAD_TOKEN is a sign-in that can only add, read and remove files in album-covers
+// (Noteworthy migration 20261206002000_musicvolume_cover_uploads.sql), so this site never holds
+// Noteworthy's master key. SUPABASE_SERVICE_ROLE_KEY still works in its place, for the switch-over.
 import "server-only";
 import { createHash } from "node:crypto";
 import { coverJpeg, fetchCover } from "./coverFetch";
 
 const BUCKET = "album-covers";
 
-export const coverStorageReady = () => !!process.env.SUPABASE_URL && !!process.env.SUPABASE_SERVICE_ROLE_KEY;
+const storageToken = () => process.env.SUPABASE_UPLOAD_TOKEN || process.env.SUPABASE_SERVICE_ROLE_KEY;
+export const coverStorageReady = () => !!process.env.SUPABASE_URL && !!storageToken();
 
 export type StoredCover = { large: string; small: string; sha: string; width: number; height: number };
 
@@ -16,7 +20,7 @@ async function put(path: string, body: Buffer) {
   const res = await fetch(`${base}/storage/v1/object/${BUCKET}/${path}`, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,
+      authorization: `Bearer ${storageToken()}`,
       "content-type": "image/jpeg", "cache-control": "max-age=31536000", "x-upsert": "true",
     },
     body: new Uint8Array(body),
@@ -64,7 +68,7 @@ export async function storePending(jpeg: Buffer): Promise<string> {
 /** Downloads one of our pending uploads straight from storage. */
 export async function readPending(path: string): Promise<Buffer> {
   const res = await fetch(`${base()}/storage/v1/object/${BUCKET}/${path}`, {
-    headers: { authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}` },
+    headers: { authorization: `Bearer ${storageToken()}` },
   });
   if (!res.ok) throw new Error(`storage read ${res.status}`);
   return Buffer.from(await res.arrayBuffer());
@@ -75,7 +79,7 @@ export async function removeFiles(paths: string[]) {
   if (!paths.length || !coverStorageReady()) return;
   const res = await fetch(`${base()}/storage/v1/object/${BUCKET}`, {
     method: "DELETE",
-    headers: { authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${storageToken()}`, "content-type": "application/json" },
     body: JSON.stringify({ prefixes: paths }),
   });
   if (!res.ok) throw new Error(`storage delete ${res.status}: ${(await res.text()).slice(0, 200)}`);
@@ -91,7 +95,7 @@ export function bucketPath(url: unknown): string | null {
 async function sweepPending() {
   const res = await fetch(`${base()}/storage/v1/object/list/${BUCKET}`, {
     method: "POST",
-    headers: { authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${storageToken()}`, "content-type": "application/json" },
     body: JSON.stringify({ prefix: "pending", limit: 1000, sortBy: { column: "created_at", order: "asc" } }),
   });
   if (!res.ok) return;

@@ -158,7 +158,9 @@ exact copy, and `musicvolume.apply_cover()` makes it the cover (marked hand-edit
 MusicBrainz sync keeps it).
 
 Needs migration `20261121000200_cover_links.sql` (catalog owner) and, in the site's settings,
-`SUPABASE_URL` (https://api.noteworthy.my) and `SUPABASE_SERVICE_ROLE_KEY`.
+`SUPABASE_URL` (https://api.noteworthy.my) and `SUPABASE_UPLOAD_TOKEN`: a sign-in that can only
+manage files in the album-covers bucket (Noteworthy migration `20261206002000_musicvolume_cover_uploads.sql`).
+The site doesn't need Noteworthy's master key (`SUPABASE_SERVICE_ROLE_KEY`).
 
 ### Changing a sent edit
 
