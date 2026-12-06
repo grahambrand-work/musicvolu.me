@@ -1,6 +1,6 @@
 // The daily review digest (Graham, 2026-12-04): every day at 8am Central, one email to
 // graham@noteworthy.my with how many edits wait in each review stage and how many went live in
-// the last 24 hours. Nothing is sent when every number is 0. Started by src/instrumentation.ts.
+// the last 24 hours, plus new musicvolu.me sign-ups in the last 24 hours. Nothing is sent when every number is 0. Started by src/instrumentation.ts.
 import "server-only";
 import { db } from "./db";
 import { sendMail, siteUrl } from "./mail";
@@ -8,7 +8,7 @@ import { sendMail, siteUrl } from "./mail";
 const TO = process.env.DIGEST_TO ?? "graham@noteworthy.my";
 const ZONE = "America/Chicago";
 
-type Counts = { needs_review: number; in_review: number; changes_requested: number; final_review: number; published: number };
+type Counts = { needs_review: number; in_review: number; changes_requested: number; final_review: number; published: number; new_users: number };
 
 export async function digestCounts(): Promise<Counts | null> {
   const sql = db();
@@ -21,7 +21,10 @@ export async function digestCounts(): Promise<Counts | null> {
            count(*) filter (where status = 'published' and published_at > now() - interval '24 hours')::int as published
       from musicvolume.submissions
      where status in ('needs_review', 'in_review', 'changes_requested', 'final_review') or published_at > now() - interval '24 hours'`;
-  return c;
+  const [u] = await sql<{ n: number }[]>`
+    select count(*)::int as n from musicvolume.members
+     where role <> 'system' and created_at > now() - interval '24 hours'`;
+  return { ...c, new_users: u.n };
 }
 
 export async function sendDigest() {
@@ -34,6 +37,7 @@ export async function sendDigest() {
     `Changes requested: ${c.changes_requested}`,
     `Final review: ${c.final_review}`,
     `Published in the last 24 hours: ${c.published}`,
+    `New users in the last 24 hours: ${c.new_users}`,
   ];
   const date = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, weekday: "long", month: "long", day: "numeric" }).format(new Date());
   await sendMail({
