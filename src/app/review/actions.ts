@@ -103,7 +103,7 @@ export async function prepareCover(number: number): Promise<{ error: string } | 
   const v = await getViewer();
   if (!v) return { error: "You've been signed out. Log in again." };
   if (!can.publish(v)) return { error: "Only a tier 3 editor or an admin can publish." };
-  if (!coverStorageReady()) return { error: "Cover storage isn't set up on this site yet (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY)." };
+  if (!coverStorageReady()) return { error: "Cover storage isn't set up on this site yet (SUPABASE_URL and SUPABASE_UPLOAD_TOKEN)." };
   const sql = db()!;
   const [s] = await sql<{ id: string; status: string; link: string | null }[]>`
     select id, status, changes->'cover'->>'to' as link from musicvolume.submissions where number = ${number}`;
