@@ -3,8 +3,9 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { Check, Field, FormError, Submit } from "@/components/AuthForm";
 import { signup, type FormState } from "@/lib/auth/actions";
+import BotCheck from "@/components/BotCheck";
 
-export default function SignupForm({ next }: { next: string }) {
+export default function SignupForm({ next, botKey = null }: { next: string; botKey?: string | null }) {
   const [state, action] = useActionState<FormState, FormData>(signup, undefined);
   const err = (f: string) => (state?.field === f ? state.error : undefined);
   return (
@@ -23,6 +24,7 @@ export default function SignupForm({ next }: { next: string }) {
         {err("terms") && <p role="alert" className="text-[12px] text-[#ff8a80]">{err("terms")}</p>}
       </div>
       <input type="hidden" name="next" value={next} />
+      <BotCheck key={JSON.stringify(state)} siteKey={botKey} />
       <Submit busy="Creating account…">Create account</Submit>
       <p className="flex items-baseline gap-1.5 text-[14px]">
         <span className="text-white/60">Already have an account?</span>

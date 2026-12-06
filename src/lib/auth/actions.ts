@@ -7,6 +7,7 @@ import { sendMail, siteUrl } from "../mail";
 import { DUMMY_HASH, hashPassword, newToken, tokenId, verifyPassword } from "./crypto";
 import { endSession, startSession } from "./session";
 import { blocked, missed, succeeded, TOO_MANY, visitor } from "../attempts";
+import { passedBotCheck } from "../turnstile";
 
 export type FormState = { error?: string; field?: string; values?: Record<string, string> } | undefined;
 
@@ -43,6 +44,7 @@ export async function signup(_: FormState, form: FormData): Promise<FormState> {
   const who = await visitor();
   if (blocked(who)) return { values, error: TOO_MANY.replace(", or reset your password", "") };
   missed(who);
+  if (!(await passedBotCheck(form, who))) return { values, error: "Couldn’t check you’re not a bot. Wait for the check box to finish, then try again." };
 
   const [taken] = await sql<{ username: boolean; email: boolean; verified: boolean }[]>`
     select bool_or(lower(username) = ${username}) as username, bool_or(lower(email) = ${email}) as email,
