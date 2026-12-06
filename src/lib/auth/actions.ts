@@ -6,6 +6,7 @@ import { safeNext } from "../gate";
 import { sendMail, siteUrl } from "../mail";
 import { DUMMY_HASH, hashPassword, newToken, tokenId, verifyPassword } from "./crypto";
 import { endSession, startSession } from "./session";
+import { blocked, missed, succeeded, TOO_MANY, visitor } from "../attempts";
 
 export type FormState = { error?: string; field?: string; values?: Record<string, string> } | undefined;
 
@@ -38,6 +39,10 @@ export async function signup(_: FormState, form: FormData): Promise<FormState> {
   if (password.length < 10) return { field: "password", values, error: "Passwords need at least 10 characters." };
   if (password.length > 200) return { field: "password", values, error: "That password is too long." };
   if (!form.get("sources") || !form.get("terms")) return { field: "terms", values, error: "Please tick both boxes to continue." };
+  // Each sign-up can send an email, so one visitor gets a limited number per 15 minutes.
+  const who = await visitor();
+  if (blocked(who)) return { values, error: TOO_MANY.replace(", or reset your password", "") };
+  missed(who);
 
   const [taken] = await sql<{ username: boolean; email: boolean; verified: boolean }[]>`
     select bool_or(lower(username) = ${username}) as username, bool_or(lower(email) = ${email}) as email,
@@ -104,6 +109,8 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   const next = safeNext(form.get("next"));
   const values = { email: login };
   const byEmail = login.includes("@");
+  const who = await visitor();
+  if (blocked(who, [login])) return { values, error: TOO_MANY };
   const [m] = await sql<{ id: string; username: string; email: string; password_hash: string; verified: boolean; locked: boolean }[]>`
     select id, username, email, password_hash, email_verified_at is not null as verified, coalesce(locked_until > now(), false) as locked
       from musicvolume.members
@@ -112,6 +119,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   const ok = await verifyPassword(password, m?.password_hash ?? DUMMY_HASH);
   if (m?.locked) return { values, error: "Too many tries. Wait 15 minutes, or reset your password." };
   if (!m || !ok) {
+    missed(who, [login]);
     if (m) await sql`update musicvolume.members set failed_logins = failed_logins + 1,
                        locked_until = case when failed_logins + 1 >= 8 then now() + interval '15 minutes' end
                      where id = ${m.id}`;
@@ -121,6 +129,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
     await sendVerify(m.id, email, m.username);
     redirect(`/signup/check?email=${encodeURIComponent(email)}&sent=1`);
   }
+  succeeded([login]);
   await startSession(m.id);
   redirect(next);
 }
@@ -135,6 +144,9 @@ export async function forgotPassword(_: FormState, form: FormData): Promise<Form
   if (!sql) return { error: "Accounts aren’t connected yet." };
   const email = str(form, "email").toLowerCase();
   if (!EMAIL.test(email)) return { values: { email }, error: "That email doesn’t look right." };
+  const who = await visitor();
+  if (blocked(who)) return { values: { email }, error: TOO_MANY.replace(", or reset your password", "") };
+  missed(who);
   const [m] = await sql<{ id: string; recent: number }[]>`
     select m.id, (select count(*) from musicvolume.email_tokens t where t.member_id = m.id and t.purpose = 'reset'
                     and t.created_at > now() - interval '1 hour')::int as recent
