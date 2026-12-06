@@ -1,6 +1,6 @@
 // The daily review digest (Graham, 2026-12-04): every day at 8am Central, one email to
 // graham@noteworthy.my with how many edits wait in each review stage and how many went live in
-// the last 24 hours, plus new musicvolu.me sign-ups in the last 24 hours. Nothing is sent when every number is 0. Started by src/instrumentation.ts.
+// the last 24 hours or were rejected, plus musicvolu.me user totals by tier. Nothing is sent when every number is 0. Started by src/instrumentation.ts.
 import "server-only";
 import { db } from "./db";
 import { sendMail, siteUrl } from "./mail";
@@ -8,7 +8,8 @@ import { sendMail, siteUrl } from "./mail";
 const TO = process.env.DIGEST_TO ?? "graham@noteworthy.my";
 const ZONE = "America/Chicago";
 
-type Counts = { needs_review: number; in_review: number; changes_requested: number; final_review: number; published: number; new_users: number };
+type Counts = { needs_review: number; in_review: number; changes_requested: number; final_review: number; published: number; rejected: number;
+  users: number; new_users: number; tiers: { tier: number; total: number; active: number }[] };
 
 export async function digestCounts(): Promise<Counts | null> {
   const sql = db();
@@ -21,23 +22,42 @@ export async function digestCounts(): Promise<Counts | null> {
            count(*) filter (where status = 'published' and published_at > now() - interval '24 hours')::int as published
       from musicvolume.submissions
      where status in ('needs_review', 'in_review', 'changes_requested', 'final_review') or published_at > now() - interval '24 hours'`;
-  const [u] = await sql<{ n: number }[]>`
-    select count(*)::int as n from musicvolume.members
-     where role <> 'system' and created_at > now() - interval '24 hours'`;
-  return { ...c, new_users: u.n };
+  const [r] = await sql<{ n: number }[]>`
+    select count(distinct submission_id)::int as n from musicvolume.submission_events
+     where to_status = 'rejected' and created_at > now() - interval '24 hours'`;
+  const [u] = await sql<{ total: number; fresh: number }[]>`
+    select count(*)::int as total, count(*) filter (where created_at > now() - interval '24 hours')::int as fresh
+      from musicvolume.members where role <> 'system'`;
+  // Active = signed in, used the site (a session renews at most once a day and lasts 60 days, so
+  // a renewal in the last 24 hours is a visit), or submitted, reviewed, commented or voted.
+  const tiers = await sql<{ tier: number; total: number; active: number }[]>`
+    select m.tier::int, count(*)::int as total,
+           count(*) filter (where m.last_login_at > now() - interval '24 hours'
+             or exists (select 1 from musicvolume.sessions s where s.member_id = m.id and s.expires_at > now() + interval '59 days')
+             or exists (select 1 from musicvolume.submission_events e where e.member_id = m.id and e.created_at > now() - interval '24 hours')
+             or exists (select 1 from musicvolume.submission_comments k where k.member_id = m.id and k.created_at > now() - interval '24 hours')
+             or exists (select 1 from musicvolume.votes v where v.member_id = m.id and v.created_at > now() - interval '24 hours'))::int as active
+      from musicvolume.members m where m.role <> 'system'
+     group by m.tier order by m.tier`;
+  const all = [1, 2, 3].map((t) => tiers.find((x) => x.tier === t) ?? { tier: t, total: 0, active: 0 });
+  return { ...c, rejected: r.n, users: u.total, new_users: u.fresh, tiers: all };
 }
 
 export async function sendDigest() {
   const c = await digestCounts();
   if (!c) return "no database";
-  if (Object.values(c).every((n) => n === 0)) return "all zero, not sent";
+  const quiet = [c.needs_review, c.in_review, c.changes_requested, c.final_review, c.published, c.rejected, c.new_users].every((n) => n === 0);
+  if (quiet) return "all zero, not sent";
   const lines = [
     `Needs review: ${c.needs_review}`,
     `In review: ${c.in_review}`,
     `Changes requested: ${c.changes_requested}`,
     `Final review: ${c.final_review}`,
     `Published in the last 24 hours: ${c.published}`,
-    `New users in the last 24 hours: ${c.new_users}`,
+    `Rejected in the last 24 hours: ${c.rejected}`,
+    "",
+    `Users: ${c.users} (+${c.new_users})`,
+    ...c.tiers.map((t) => `Tier ${t.tier}: ${t.total} (${t.active} active in the last 24 hours)`),
   ];
   const date = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, weekday: "long", month: "long", day: "numeric" }).format(new Date());
   await sendMail({
@@ -47,7 +67,7 @@ export async function sendDigest() {
     body: lines.join("\n"),
     button: "Open the review board",
     link: siteUrl("/review"),
-    footer: "Sent every day at 8am Central. It's skipped on days when every number is 0.",
+    footer: "Sent every day at 8am Central. It's skipped on days with no edits waiting, nothing published or rejected, and no new users.",
   });
   return "sent";
 }
