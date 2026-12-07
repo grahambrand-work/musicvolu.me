@@ -1,4 +1,4 @@
-// The daily review digest (Graham, 2026-12-04): every day at 8am Central, one email to
+// The daily review digest (Graham, 2026-12-04): every day at 7:59am Central, one email to
 // graham@noteworthy.my with how many edits wait in each review stage and how many went live in
 // the last 24 hours or were rejected, plus musicvolu.me user totals by tier. Nothing is sent when every number is 0. Started by src/instrumentation.ts.
 import "server-only";
@@ -68,32 +68,33 @@ export async function sendDigest() {
     body: lines.join("\n"),
     button: "Open the review board",
     link: siteUrl("/review"),
-    footer: "Sent every day at 8am Central. It's skipped on days with no edits waiting, nothing published or rejected, and no new users.",
+    footer: "Sent every day at 7:59am Central. It's skipped on days with no edits waiting, nothing published or rejected, and no new users.",
   });
   return "sent";
 }
 
-// Today's date and hour in Central time, e.g. ["2026-12-04", 8].
-function chicagoNow(): [string, number] {
+// Today's date, hour and minute in Central time, e.g. ["2026-12-04", 7, 59].
+function chicagoNow(): [string, number, number] {
   const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" })
+    new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
       .formatToParts(new Date())
       .map((x) => [x.type, x.value]),
   );
-  return [`${p.year}-${p.month}-${p.day}`, Number(p.hour)];
+  return [`${p.year}-${p.month}-${p.day}`, Number(p.hour), Number(p.minute)];
 }
 
 const g = globalThis as unknown as { __mvDigest?: { timer: ReturnType<typeof setInterval>; sentOn?: string } };
 
-/** Checks once a minute; sends once on each day during the 8 o'clock hour Central. */
+/** Checks once a minute; sends once a day at 7:59am Central (Graham: a minute before Noteworthy's 8am email,
+ *  so they always arrive in the same order). A missed 7:59 check still sends during the 8 o'clock hour. */
 export function startDigestTimer() {
   if (g.__mvDigest || process.env.DIGEST_OFF === "1") return;
   const state: { timer: ReturnType<typeof setInterval>; sentOn?: string } = { timer: setInterval(tick, 60_000) };
   state.timer.unref?.();
   g.__mvDigest = state;
   async function tick() {
-    const [day, hour] = chicagoNow();
-    if (hour !== 8 || state.sentOn === day) return;
+    const [day, hour, minute] = chicagoNow();
+    if (!((hour === 7 && minute === 59) || hour === 8) || state.sentOn === day) return;
     state.sentOn = day;
     try {
       console.log(`[digest] ${day}: ${await sendDigest()}`);
