@@ -59,10 +59,11 @@ export async function sendDigest() {
     `Users: ${c.users} (+${c.new_users})`,
     ...c.tiers.map((t) => `Tier ${t.tier}: ${t.total} (${t.active} active in the last 24 hours)`),
   ];
-  const date = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, weekday: "long", month: "long", day: "numeric" }).format(new Date());
+  const date = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(new Date());
   await sendMail({
     to: TO,
     subject: `Review digest for ${date}`,
+    date,
     heading: "Your daily review digest",
     body: lines.join("\n"),
     button: "Open the review board",
