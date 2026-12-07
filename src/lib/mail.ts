@@ -3,12 +3,13 @@
 // computer) the email is printed in the server log instead, so you can click the link.
 import "server-only";
 
-type Mail = { to: string; subject: string; heading: string; body: string; button: string; link: string; footer: string };
+/** `date`: shown small and grey above the heading (the daily digest, Graham Dec 6). */
+type Mail = { to: string; subject: string; date?: string; heading: string; body: string; button: string; link: string; footer: string };
 
 export async function sendMail(m: Mail) {
   const key = process.env.RESEND_API_KEY;
   const from = process.env.MAIL_FROM ?? "musicvolu.me <hello@musicvolu.me>";
-  const text = `${m.heading}\n\n${m.body}\n\n${m.button}: ${m.link}\n\n${m.footer}`;
+  const text = `${m.date ? `${m.date}\n\n` : ""}${m.heading}\n\n${m.body}\n\n${m.button}: ${m.link}\n\n${m.footer}`;
   if (!key) {
     console.log(`\n[mail] To: ${m.to}\n[mail] Subject: ${m.subject}\n${text}\n`);
     return;
@@ -51,6 +52,7 @@ function html(m: Mail) {
 <table role="presentation" width="100%" bgcolor="#000000" style="background:#000" cellspacing="0" cellpadding="0"><tr><td align="center" bgcolor="#000000" style="background:#000;padding:40px 16px">
 <table role="presentation" width="100%" bgcolor="#000000" style="max-width:440px;background:#000" cellspacing="0" cellpadding="0">
 <tr><td style="font-size:28px;font-weight:700;color:#fff;padding-bottom:28px">musicvolu.me</td></tr>
+${m.date ? `<tr><td style="font-size:14px;color:#9a9a9a;padding-bottom:6px">${esc(m.date)}</td></tr>` : ""}
 <tr><td style="font-size:22px;font-weight:600;color:#fff;padding-bottom:10px">${esc(m.heading)}</td></tr>
 <tr><td style="font-size:15px;line-height:1.5;color:#bdbdbd;padding-bottom:26px">${esc(m.body).replace(/\n/g, "<br>")}</td></tr>
 <tr><td>${buttonImage(m) ?? `<table role="presentation" cellspacing="0" cellpadding="0"><tr><td class="btn" bgcolor="#ffffff" style="background:#fff;background-image:linear-gradient(#ffffff,#ffffff);border-radius:99px"><a class="btn" href="${esc(m.link)}" style="display:inline-block;background:#fff;background-image:linear-gradient(#ffffff,#ffffff);color:#000;text-decoration:none;font-size:15px;font-weight:500;padding:11px 26px;border-radius:99px"><span class="gm-s"><span class="gm-d">${esc(m.button)}</span></span></a></td></tr></table>`}</td></tr>
