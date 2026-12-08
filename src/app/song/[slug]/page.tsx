@@ -11,7 +11,6 @@ import { getSong, primaryFor } from "@/lib/catalog";
 import { duration, genreList } from "@/lib/format";
 
 const KIND: Record<string, string> = { original: "Original", remix: "Remix", acoustic: "Acoustic version", "re-recording": "Re-recording" };
-const ROLE: Record<string, string> = { main: "Artist", featured: "Featuring", with: "With" };
 
 export async function generateMetadata({ params }: PageProps<"/song/[slug]">): Promise<Metadata> {
   const s = await getSong((await params).slug);
@@ -36,8 +35,10 @@ export default async function SongPage({ params, searchParams }: PageProps<"/son
     );
   }
   const viewer = await getViewer();
-  const main = s?.artists.filter((a) => a.role === "main") ?? [];
-  const others = s?.artists.filter((a) => a.role !== "main") ?? [];
+  // Main and joint ("with") artists are the song's artists; "feat." artists get their own row (Graham, 2026-12-08).
+  const main = s?.artists.filter((a) => a.role !== "featured") ?? [];
+  const featured = s?.artists.filter((a) => a.role === "featured") ?? [];
+  const links = (as: { name: string; slug: string }[]) => as.length ? <>{as.map((a, i) => <span key={a.slug}>{i > 0 && ", "}<Link href={`/artist/${a.slug}`} className="hover:underline">{a.name}</Link></span>)}</> : "";
   return (
     <>
       <Header q={q} />
@@ -45,7 +46,7 @@ export default async function SongPage({ params, searchParams }: PageProps<"/son
         <EntryPage signedIn={!!viewer} kind="song" slug={slug} q={q} cover={s.cover} tag="Song" title={s.title}
           source={s.source} history={s.history} pending={s.pending} submitted={str("submitted")}
           sub={<>
-            <span className="font-mono">{main.map((a, i) => <span key={a.slug}>{i > 0 && ", "}<Link href={`/artist/${a.slug}`} className="hover:underline">{a.name}</Link></span>)}</span>
+            <span className="font-mono">{links(main)}{featured.length > 0 && <> feat. {links(featured)}</>}</span>
             {s.firstReleased && <><Dot /><span className="font-mono">{s.firstReleased}</span></>}
             {s.duration && <><Dot /><span className="font-mono">{duration(s.duration)}</span></>}
           </>}>
@@ -53,7 +54,8 @@ export default async function SongPage({ params, searchParams }: PageProps<"/son
             <SectionLabel>Details</SectionLabel>
             <FieldRows rows={[
               { label: "Title", value: s.title },
-              { label: "Artist", value: main.map((a) => a.name).join(", ") },
+              { label: "Artist", value: links(main) },
+              { label: "Featuring", value: links(featured) },
               { label: "Length", value: duration(s.duration) },
               { label: "First released", value: s.firstReleased ? String(s.firstReleased) : "" },
               { label: "Version", value: KIND[s.kind] ?? s.kind },
@@ -62,11 +64,10 @@ export default async function SongPage({ params, searchParams }: PageProps<"/son
               { label: "Genres", value: genreList(s.genres) },
             ]} />
           </section>
-          {others.length + s.credits.length > 0 && (
+          {s.credits.length > 0 && (
             <section>
-              <SectionLabel>Credits · {others.length + s.credits.length}</SectionLabel>
+              <SectionLabel>Credits · {s.credits.length}</SectionLabel>
               <FieldRows rows={[
-                ...others.map((a) => ({ label: ROLE[a.role] ?? a.role, value: <Link href={`/artist/${a.slug}`} className="hover:underline">{a.name}</Link> })),
                 ...s.credits.map((c) => ({ label: c.role, value: c.name })),
               ]} />
             </section>

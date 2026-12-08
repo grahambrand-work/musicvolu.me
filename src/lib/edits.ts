@@ -18,7 +18,7 @@ export type MemberRow = { name: string; role: string; artistId: string; slug: st
 export type LinkValues = { spotify: string; soundcloud: string; bandcamp: string; appleMusic: string; tidal: string };
 
 export type ReleaseValues = LinkValues & {
-  title: string; artists: string; type: string; releaseDate: string;
+  title: string; artists: string; featured: string; type: string; releaseDate: string;
   label: string; country: string; language: string; genres: string;
   /** Live: the current cover's address. Suggested: a link to the new picture (stored only once it's published). */
   cover: string;
@@ -33,7 +33,7 @@ export type ArtistValues = LinkValues & {
   members: MemberRow[];
 };
 export type SongValues = LinkValues & {
-  title: string; artists: string; duration: string; language: string; genres: string;
+  title: string; artists: string; featured: string; duration: string; language: string; genres: string;
   credits: CreditRow[];
 };
 export type Values = ReleaseValues | ArtistValues | SongValues;
@@ -74,6 +74,7 @@ export const FIELDS: Record<Kind, FieldSpec[]> = {
   release: [
     { key: "title", label: "Title", type: "text", max: 300 },
     { key: "artists", label: "Artist", type: "list", placeholder: "Artist names, separated by commas" },
+    { key: "featured", label: "Featuring", type: "list", placeholder: "Featured artist names, separated by commas" },
     { key: "type", label: "Type", type: "select", options: opts(RELEASE_TYPES) },
     { key: "releaseDate", label: "Release date", type: "date", placeholder: "YYYY-MM-DD" },
     { key: "label", label: "Label", type: "text", max: 300, placeholder: "e.g. Lava · Republic" },
@@ -100,6 +101,7 @@ export const FIELDS: Record<Kind, FieldSpec[]> = {
   song: [
     { key: "title", label: "Title", type: "text", max: 300 },
     { key: "artists", label: "Artist", type: "list", placeholder: "Artist names, separated by commas" },
+    { key: "featured", label: "Featuring", type: "list", placeholder: "Featured artist names, separated by commas" },
     { key: "duration", label: "Length", type: "duration", placeholder: "m:ss" },
     { key: "firstReleased", label: "First released", type: "readonly" },
     { key: "language", label: "Language", type: "text", suggest: "language", max: 100 },
@@ -253,6 +255,12 @@ export function validate(kind: Kind, v: Values): Record<string, string> {
   const nameKey = kind === "artist" ? "name" : "title";
   if (!(r[nameKey] as string)?.trim()) err[nameKey] = kind === "artist" ? "An artist needs a name." : "This needs a title.";
   if ((kind === "release" || kind === "song") && !splitList(r.artists as string).length) err.artists = "Add at least one artist.";
+  if (kind === "release" || kind === "song") {
+    // An artist is either a main artist or featured, not both.
+    const main = new Set(splitList(r.artists as string).map((x) => x.toLowerCase()));
+    const both = splitList((r.featured as string) ?? "").filter((x) => main.has(x.toLowerCase()));
+    if (both.length) err.featured = `${both[0]} is already listed as an artist.`;
+  }
   if (kind === "artist" && r.website && !/^(https?:\/\/)?[^\s/]+\.[^\s]+$/.test(r.website as string)) err.website = "That doesn't look like a web address.";
   if (kind === "artist") {
     const members = (v as ArtistValues).members ?? [];
