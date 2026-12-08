@@ -75,7 +75,8 @@ function toHit(r: DbHit): Hit {
   return { ...base, tag: "SONG", weight: r.tracks ?? 0, sub: [r.artist, r.album, r.duration ? fmt(r.duration) : null].filter(Boolean) as string[] };
 }
 
-/** New entries waiting for review show up straight away, marked "in review". */
+/** New entries waiting for review show up straight away, marked "in review", for signed-in members
+ * only (Graham, 2026-12-08): logged-out visitors see published music only. */
 async function pendingHits(sql: NonNullable<ReturnType<typeof db>>, q: string, like: string, n: number): Promise<Hit[]> {
   type PendingRow = { number: string; entity_type: Kind; entity_name: string; artist: string | null; rtype: string | null };
   const rows = await sql<PendingRow[]>`
@@ -104,7 +105,7 @@ export function searchTooShort(raw: string) {
 export class SearchTooSlow extends Error {}
 
 /** The full search behind the results page. */
-export async function searchCatalog(raw: string, filter: SearchFilter = "all", limit = 40): Promise<Hit[] | null> {
+export async function searchCatalog(raw: string, filter: SearchFilter = "all", limit = 40, withPending = false): Promise<Hit[] | null> {
   const sql = db();
   if (!sql) return null;
   const q = raw.trim().toLowerCase();
@@ -114,7 +115,7 @@ export async function searchCatalog(raw: string, filter: SearchFilter = "all", l
   const kinds: Kind[] = filter === "all" ? ["artist", "release", "song"] : [kindOf[filter]];
   const [rows, pending] = await Promise.all([
     sql<DbHit[]>`select * from public.search_catalog(${raw}, ${`{${kinds.join(",")}}`}::text[], ${limit})`,
-    pendingHits(sql, q, `%${pattern}%`, 20),
+    withPending ? pendingHits(sql, q, `%${pattern}%`, 20) : [],
   ]).catch((e: { code?: string }) => {
     if (e?.code === "57014") throw new SearchTooSlow();
     throw e;
@@ -126,7 +127,7 @@ export type Suggestions = { artists: Hit[]; releases: Hit[]; songs: Hit[] };
 const SHOW: Record<Kind, number> = { artist: 2, release: 3, song: 3 };
 
 /** The dropdown while typing: a few of each kind, fast (public.search_suggest). */
-export async function suggest(raw: string): Promise<Suggestions> {
+export async function suggest(raw: string, withPending = false): Promise<Suggestions> {
   const sql = db();
   const empty: Suggestions = { artists: [], releases: [], songs: [] };
   if (!sql) return empty;
@@ -135,7 +136,7 @@ export async function suggest(raw: string): Promise<Suggestions> {
   if (!pattern) return empty;
   const [rows, pending] = await Promise.all([
     sql<DbHit[]>`select * from public.search_suggest(${raw})`,
-    pendingHits(sql, q, `%${pattern}%`, 5),
+    withPending ? pendingHits(sql, q, `%${pattern}%`, 5) : [],
   ]);
   const hits = [...rows.map(toHit), ...pending];
   const of = (k: Kind) => hits.filter((h) => h.kind === k).sort(byScore).slice(0, SHOW[k]);
