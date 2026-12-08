@@ -70,6 +70,8 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
   const rows = dupOf ? removalRows(s.entityType, live?.values ?? null, primary?.values ?? null)
     : moveTo ? editRows({ ...s, changes: { artists: { from: moveTo.from?.name ?? "", to: moveTo.to?.name ?? "" } } }, live?.values ?? null)
     : s.kind === "edit" ? editRows(s, live?.values ?? null) : newRows(s);
+  // Once published, the left column is what the entry was before, and the suggestion is what's live (Graham, 2026-12-08).
+  const published = s.status === "published";
   const relevant = (r: Row) => r.changed || byField(r.key).length > 0;
   const hiddenCount = rows.filter((r) => !relevant(r)).length;
   const tag = self?.tag ?? (s.entityType === "release" ? String(s.changes.type?.to ?? "Release") : s.entityType);
@@ -139,8 +141,8 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
             )}
             <div className={`hidden gap-4 border-b border-rule px-3 pb-2.5 md:grid ${s.kind === "edit" ? "grid-cols-[150px_1fr_1fr_40px]" : "grid-cols-[150px_1fr_40px]"}`}>
               <span className="field-label">Field</span>
-              {s.kind === "edit" && <span className="field-label">{dupOf ? "Duplicate version" : "Live now"}</span>}
-              <span className="field-label">{dupOf ? "Primary version" : s.kind === "edit" ? "Suggested" : "New entry"}</span>
+              {s.kind === "edit" && <span className="field-label">{dupOf ? "Duplicate version" : published ? "Previous entry" : "Live now"}</span>}
+              <span className="field-label">{dupOf ? "Primary version" : s.kind === "edit" ? (published ? "Live now" : "Suggested") : "New entry"}</span>
             </div>
             <RowsToggle hidden={hiddenCount}>
             {rows.map((r) => {
@@ -154,7 +156,7 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
                     </span>
                     {s.kind === "edit" && (
                       <span className="min-w-0 font-mono text-[15px] break-words">
-                        <span className="field-label mr-2 normal-case md:hidden">{dupOf ? "Duplicate version" : "Live now"}</span>
+                        <span className="field-label mr-2 normal-case md:hidden">{dupOf ? "Duplicate version" : published ? "Previous entry" : "Live now"}</span>
                         <span className={(r.changed || r.strike) && r.live ? "text-white/50 line-through" : ""}>{r.live || <span className="text-white/40">—</span>}</span>
                       </span>
                     )}
@@ -325,14 +327,16 @@ function editRows(s: Submission, live: Values | null): Row[] {
   const rows: Row[] = FIELDS[kind].filter((f) => f.type !== "readonly").map((f) => {
     if (f.type === "image") {
       const changed = !!s.changes[f.key];
-      const now = text(cur[f.key]) || text(s.changes[f.key]?.from);
+      const now = (s.status === "published" && changed ? text(s.changes[f.key]?.from) : text(cur[f.key])) || text(s.changes[f.key]?.from);
       return { key: f.key, label: f.label, changed,
         live: now ? <CoverImg src={now} label={`Current ${f.label.toLowerCase()}`} /> : "",
         suggested: changed ? <LinkedCover s={s} /> : null };
     }
     const cs = group(f.key);
     const liveVal = f.type === "select" ? selectLabel(kind, f.key, text(cur[f.key])) : text(cur[f.key]);
-    const liveText = liveVal || (s.changes[f.key] ? text(s.changes[f.key].from) : "");
+    // Published: the live entry already has the new value, so show the value it replaced.
+    const prev = s.status === "published" && s.changes[f.key] ? text(s.changes[f.key].from) : null;
+    const liveText = prev != null ? (f.type === "select" ? selectLabel(kind, f.key, prev) : prev) : liveVal || (s.changes[f.key] ? text(s.changes[f.key].from) : "");
     const isLink = f.type === "link";
     return { key: f.key, label: f.label, live: isLink && liveText ? <ExtLink href={liveText} /> : liveText, suggested: <ChangeLines cs={cs} link={isLink} />, changed: cs.length > 0 };
   });
