@@ -4,12 +4,13 @@
 import "server-only";
 import { db } from "./db";
 import { sendMail, siteUrl } from "./mail";
+import { roleLabel } from "./roles";
 
 const TO = process.env.DIGEST_TO ?? "graham@noteworthy.my";
 const ZONE = "America/Chicago";
 
 type Counts = { needs_review: number; in_review: number; changes_requested: number; final_review: number; published: number; rejected: number;
-  users: number; new_users: number; tiers: { tier: number; total: number; active: number }[] };
+  users: number; new_users: number; tiers: { label: string; total: number; active: number }[] };
 
 export async function digestCounts(): Promise<Counts | null> {
   const sql = db();
@@ -30,16 +31,25 @@ export async function digestCounts(): Promise<Counts | null> {
       from musicvolume.members where role <> 'system'`;
   // Active = signed in, used the site (a session renews at most once a day and lasts 60 days, so
   // a renewal in the last 24 hours is a visit), or submitted, reviewed, commented or voted.
-  const tiers = await sql<{ tier: number; total: number; active: number }[]>`
-    select m.tier::int, count(*)::int as total,
+  const tiers = await sql<{ role: "contributor" | "editor" | "admin"; tier: number; total: number; active: number }[]>`
+    select m.role, case when m.role = 'admin' then 0 else m.tier::int end as tier, count(*)::int as total,
            count(*) filter (where m.last_login_at > now() - interval '24 hours'
              or exists (select 1 from musicvolume.sessions s where s.member_id = m.id and s.expires_at > now() + interval '59 days')
              or exists (select 1 from musicvolume.submission_events e where e.member_id = m.id and e.created_at > now() - interval '24 hours')
              or exists (select 1 from musicvolume.submission_comments k where k.member_id = m.id and k.created_at > now() - interval '24 hours')
              or exists (select 1 from musicvolume.votes v where v.member_id = m.id and v.created_at > now() - interval '24 hours'))::int as active
       from musicvolume.members m where m.role <> 'system'
-     group by m.tier order by m.tier`;
-  const all = [1, 2, 3].map((t) => tiers.find((x) => x.tier === t) ?? { tier: t, total: 0, active: 0 });
+     group by 1, 2`;
+  // The 7 member types (Graham, 2026-12-08), in the order of the role ladder.
+  const types = [
+    ...[1, 2, 3].map((tier) => ({ role: "contributor" as const, tier })),
+    ...[1, 2, 3].map((tier) => ({ role: "editor" as const, tier })),
+    { role: "admin" as const, tier: 0 },
+  ];
+  const all = types.map((t) => {
+    const row = tiers.find((x) => x.role === t.role && x.tier === t.tier);
+    return { label: roleLabel({ role: t.role, tier: t.tier }), total: row?.total ?? 0, active: row?.active ?? 0 };
+  });
   return { ...c, rejected: r.n, users: u.total, new_users: u.fresh, tiers: all };
 }
 
@@ -57,7 +67,7 @@ export async function sendDigest() {
     `Rejected in the last 24 hours: ${c.rejected}`,
     "",
     `Users: ${c.users} (+${c.new_users})`,
-    ...c.tiers.map((t) => `Tier ${t.tier}: ${t.total} (${t.active} active in the last 24 hours)`),
+    ...c.tiers.map((t) => `${t.label}s: ${t.total} (${t.active} active in the last 24 hours)`),
   ];
   const date = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(new Date());
   await sendMail({
