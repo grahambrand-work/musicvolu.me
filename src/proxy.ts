@@ -3,12 +3,12 @@
 // (src/lib/rateLimit.ts). See src/lib/gate.ts.
 import { NextResponse, type NextRequest } from "next/server";
 import { GATE_COOKIE, OPEN_PATHS, gateToken } from "@/lib/gate";
-import { overLimit, visitorFrom } from "@/lib/rateLimit";
+import { isBackground, overLimit, visitorFrom } from "@/lib/rateLimit";
 
 export async function proxy(request: NextRequest) {
   const password = process.env.SITE_ACCESS_PASSWORD;
   const { pathname, search } = request.nextUrl;
-  const wait = overLimit(visitorFrom(request.headers), pathname, request.headers.has("next-router-prefetch"));
+  const wait = overLimit(visitorFrom(request.headers), pathname, isBackground(request.headers));
   if (wait) {
     return new NextResponse("Too many requests. Wait a minute and try again.", {
       status: 429, headers: { "Retry-After": String(wait), "Content-Type": "text/plain; charset=utf-8" },
