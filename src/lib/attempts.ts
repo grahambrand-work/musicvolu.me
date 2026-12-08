@@ -4,6 +4,7 @@
 // and a restart simply forgets old tries.
 import "server-only";
 import { headers } from "next/headers";
+import { visitorFrom } from "./rateLimit";
 
 const WINDOW_MS = 15 * 60_000;
 /** Misses allowed in 15 minutes before that visitor or account has to wait. */
@@ -19,14 +20,7 @@ function recent(key: string, now = Date.now()) {
   return list;
 }
 
-/** The visitor's internet address, as the server's front door (Traefik) saw it. */
-export function visitorFrom(h: Headers): string {
-  const real = h.get("x-real-ip")?.trim();
-  if (real) return real;
-  // The last entry is the one the front door added itself; earlier ones can be made up by the visitor.
-  const chain = (h.get("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  return chain.at(-1) ?? "unknown";
-}
+export { visitorFrom };
 
 export async function visitor(): Promise<string> {
   return visitorFrom(await headers());
