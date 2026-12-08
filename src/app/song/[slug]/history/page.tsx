@@ -11,6 +11,6 @@ export default async function SongHistory({ params, searchParams }: PageProps<"/
   const s = await getSong(slug);
   if (!s) notFound();
   return <HistoryPage kind="song" slug={s.slug} id={s.id} tag="Song" title={s.title} cover={s.cover}
-    sub={<span className="font-mono">{s.artists.filter((a) => a.role === "main").map((a) => a.name).join(", ")}{s.firstReleased ? ` · ${s.firstReleased}` : ""}</span>}
+    sub={<span className="font-mono">{s.artists.filter((a) => a.role !== "featured").map((a) => a.name).join(", ")}{s.firstReleased ? ` · ${s.firstReleased}` : ""}</span>}
     show={typeof sp.show === "string" ? sp.show : undefined} />;
 }

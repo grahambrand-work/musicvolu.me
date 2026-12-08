@@ -176,7 +176,10 @@ export type Artist = {
 export type Release = {
   id: string; slug: string; title: string; type: string; year: number | null; releaseDate: Date | string | null;
   cover: string | null; coverSmall: string | null;
-  artists: { name: string; slug: string }[];
+  /** Main and joint ("with") artists, in credit order. name = as credited; real = the artist page's name. */
+  artists: { name: string; slug: string; real?: string }[];
+  /** "feat." artists. */
+  featured: { name: string; slug: string; real?: string }[];
   genres: string[]; editions: number;
   tracks: { id: string; disc: number; no: number | null; title: string; slug: string; duration: number | null }[];
   label: string | null; country: string | null; language: string | null; links: ListenLinks;
@@ -185,7 +188,7 @@ export type Release = {
 
 export type Song = {
   id: string; slug: string; title: string; kind: string; duration: number | null; cover: string | null;
-  artists: { name: string; slug: string; role: string }[];
+  artists: { name: string; slug: string; role: string; real?: string }[];
   original: { title: string; slug: string } | null;
   firstReleased: number | null; genres: string[];
   appearsOn: { slug: string; title: string; type: string; year: number | null; trackNo: number | null; cover: string | null }[];
@@ -276,10 +279,10 @@ export const getRelease = cache(async (slug: string): Promise<Release | null | u
      where r.slug = ${slug}`;
   if (!r) return null;
   const [credits, main, genres, tracks, editions, hist] = await Promise.all([
-    sql<{ name: string; slug: string }[]>`
-      select coalesce(c.credited_as, a.name) as name, a.slug from public.artist_credits c join public.artists a on a.id = c.artist_id
-       where c.release_id = ${r.id} and c.role = 'main' order by c.position`,
-    sql<{ name: string; slug: string }[]>`select name, slug from public.artists where id = ${r.artist_id}`,
+    sql<{ name: string; slug: string; real: string; role: string }[]>`
+      select coalesce(c.credited_as, a.name) as name, a.slug, a.name as real, c.role from public.artist_credits c join public.artists a on a.id = c.artist_id
+       where c.release_id = ${r.id} order by c.position`,
+    sql<{ name: string; slug: string; real: string }[]>`select name, slug, name as real from public.artists where id = ${r.artist_id}`,
     sql<{ name: string }[]>`select g.name from public.release_genres rg join public.genres g on g.id = rg.genre_id where rg.release_id = ${r.id} order by rg.position`,
     sql<{ id: string; disc: number; no: number | null; title: string; slug: string; duration: number | null }[]>`
       select t.id, t.disc_no as disc, t.track_no as no, s.title, s.slug, coalesce(t.duration_seconds, s.duration_seconds) as duration
@@ -294,7 +297,8 @@ export const getRelease = cache(async (slug: string): Promise<Release | null | u
   return {
     id: r.id, slug: r.slug, title: r.title, type: r.type, year: r.year, releaseDate: r.release_date,
     cover: r.cover_url, coverSmall: r.cover_small_url,
-    artists: credits.length ? credits : main,
+    artists: credits.some((c) => c.role !== "featured") ? credits.filter((c) => c.role !== "featured") : main,
+    featured: credits.filter((c) => c.role === "featured"),
     genres: genres.length ? genres.map((g) => g.name) : r.genres,
     editions: editions[0]?.n ?? 0,
     tracks, ...more, links,
@@ -314,9 +318,9 @@ export const getSong = cache(async (slug: string): Promise<Song | null | undefin
   if (!s) return null;
   const [credits, main, genres, appears, recording, hist] = await Promise.all([
     sql<{ name: string; slug: string; role: string }[]>`
-      select coalesce(c.credited_as, a.name) as name, a.slug, c.role from public.artist_credits c join public.artists a on a.id = c.artist_id
+      select coalesce(c.credited_as, a.name) as name, a.slug, c.role, a.name as real from public.artist_credits c join public.artists a on a.id = c.artist_id
        where c.song_id = ${s.id} order by c.role = 'main' desc, c.position`,
-    sql<{ name: string; slug: string; role: string }[]>`select name, slug, 'main' as role from public.artists where id = ${s.artist_id}`,
+    sql<{ name: string; slug: string; role: string; real: string }[]>`select name, slug, 'main' as role, name as real from public.artists where id = ${s.artist_id}`,
     sql<{ name: string }[]>`select g.name from public.song_genres sg join public.genres g on g.id = sg.genre_id where sg.song_id = ${s.id} order by sg.position`,
     // Editions (deluxe, remaster…) show as the album they belong to.
     sql<{ slug: string; title: string; type: string; year: number | null; track_no: number | null; cover: string | null }[]>`

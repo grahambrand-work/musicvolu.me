@@ -27,6 +27,7 @@ export default async function ReleasePage({ params, searchParams }: PageProps<"/
   if (r && str("edit")) return <EditMode kind="release" slug={slug} focus={str("focus")} tag={r.type} />;
   const viewer = await getViewer();
   const discs = r ? new Set(r.tracks.map((t) => t.disc)).size : 0;
+  const links = (as: { name: string; slug: string }[]) => as.length ? <>{as.map((a, i) => <span key={a.slug}>{i > 0 && ", "}<Link href={`/artist/${a.slug}`} className="hover:underline">{a.name}</Link></span>)}</> : "";
   return (
     <>
       <Header q={q} />
@@ -34,7 +35,7 @@ export default async function ReleasePage({ params, searchParams }: PageProps<"/
         <EntryPage signedIn={!!viewer} kind="release" slug={slug} q={q} cover={r.cover ?? r.coverSmall} tag={r.type} title={r.title}
           source={r.source} history={r.history} pending={r.pending} submitted={str("submitted")}
           sub={<>
-            <span className="font-mono">{r.artists.map((a, i) => <span key={a.slug}>{i > 0 && ", "}<Link href={`/artist/${a.slug}`} className="hover:underline">{a.name}</Link></span>)}</span>
+            <span className="font-mono">{links(r.artists)}{r.featured.length > 0 && <> feat. {links(r.featured)}</>}</span>
             {r.year && <><Dot /><span className="font-mono">{r.year}</span></>}
             {r.tracks.length > 0 && <><Dot /><span>{plural(r.tracks.length, "track")}{totalDuration(r.tracks.map((t) => t.duration)) && ` · ${totalDuration(r.tracks.map((t) => t.duration))}`}</span></>}
           </>}>
@@ -42,7 +43,8 @@ export default async function ReleasePage({ params, searchParams }: PageProps<"/
             <SectionLabel>Details</SectionLabel>
             <FieldRows rows={[
               { label: "Title", value: r.title },
-              { label: "Artist", value: r.artists.map((a) => a.name).join(", ") },
+              { label: "Artist", value: links(r.artists) },
+              { label: "Featuring", value: links(r.featured) },
               { label: "Type", value: r.type },
               { label: "Release date", value: isoDate(r.releaseDate) || (r.year ? String(r.year) : "") },
               { label: "Label", value: r.label ?? "" },

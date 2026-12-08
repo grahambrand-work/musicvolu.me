@@ -24,7 +24,9 @@ export async function getEditable(kind: Kind, slug: string): Promise<Editable | 
     if (!r) return null;
     const values: ReleaseValues = {
       title: r.title,
-      artists: r.artists.map((a) => a.name).join(", "),
+      // Real artist names (not "credited as"), so publishing can find each one.
+      artists: r.artists.map((a) => a.real ?? a.name).join(", "),
+      featured: r.featured.map((a) => a.real ?? a.name).join(", "),
       type: r.type,
       releaseDate: isoDate(r.releaseDate) || (r.year ? String(r.year) : ""),
       label: r.label ?? "", country: r.country ?? "", language: r.language ?? "",
@@ -50,7 +52,8 @@ export async function getEditable(kind: Kind, slug: string): Promise<Editable | 
   if (!s) return null;
   const values: SongValues = {
     title: s.title,
-    artists: s.artists.filter((a) => a.role === "main").map((a) => a.name).join(", "),
+    artists: s.artists.filter((a) => a.role !== "featured").map((a) => a.real ?? a.name).join(", "),
+    featured: s.artists.filter((a) => a.role === "featured").map((a) => a.real ?? a.name).join(", "),
     duration: duration(s.duration), language: s.language ?? "", genres: s.genres.join(", "), ...s.links,
     credits: s.credits.map((c, i) => ({ id: `c:${i}`, role: c.role, name: c.name })),
   };
