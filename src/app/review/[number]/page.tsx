@@ -247,6 +247,12 @@ function Block({ title, children }: { title: ReactNode; children: ReactNode }) {
   );
 }
 
+/** A listen link (Spotify, Apple Music…) the reviewer can open in a new tab to check it (Graham, 2026-12-08). */
+function ExtLink({ href }: { href: string }) {
+  if (!/^https?:\/\//i.test(href)) return <>{href}</>;
+  return <a href={href} target="_blank" rel="noreferrer noopener" className="break-all underline decoration-white/40 underline-offset-2 hover:decoration-white">{href}</a>;
+}
+
 function Linkify({ text }: { text: string }) {
   return <>{text.split(/(https?:\/\/[^\s]+)/g).map((p, i) => (/^https?:\/\//.test(p) ? <a key={i} href={p} target="_blank" rel="noreferrer noopener" className="underline">{p}</a> : p))}</>;
 }
@@ -271,13 +277,13 @@ function tracksSummary(ts: TrackRow[]) {
   const secs = ts.map((t) => parseDuration(t.duration) ?? 0).reduce((a, b) => a + b, 0);
   return `${ts.length} track${ts.length === 1 ? "" : "s"}${secs ? ` · ${duration(secs)}` : ""}`;
 }
-function ChangeLines({ cs }: { cs: Change[] }) {
+function ChangeLines({ cs, link }: { cs: Change[]; link?: boolean }) {
   return (
     <span className="flex flex-col gap-0.5">
       {cs.map((c) => (
         <span key={c.key}>
           {c.label !== "Tracklist" && c.label !== "Credits" && cs.length > 1 && <span className="mr-2 font-sans text-[12px] text-white/50">{c.label}</span>}
-          {c.now !== undefined && <span>{c.now || <span className="text-white/45">(empty)</span>}</span>}
+          {c.now !== undefined && <span>{c.now ? (link ? <ExtLink href={c.now} /> : c.now) : <span className="text-white/45">(empty)</span>}</span>}
           {c.added?.map((x) => <span key={`+${x}`} className="block">+ {x}</span>)}
           {c.removed?.map((x) => <span key={`-${x}`} className="block text-white/45 line-through">− {x}</span>)}
         </span>
@@ -326,7 +332,9 @@ function editRows(s: Submission, live: Values | null): Row[] {
     }
     const cs = group(f.key);
     const liveVal = f.type === "select" ? selectLabel(kind, f.key, text(cur[f.key])) : text(cur[f.key]);
-    return { key: f.key, label: f.label, live: liveVal || (s.changes[f.key] ? text(s.changes[f.key].from) : ""), suggested: <ChangeLines cs={cs} />, changed: cs.length > 0 };
+    const liveText = liveVal || (s.changes[f.key] ? text(s.changes[f.key].from) : "");
+    const isLink = f.type === "link";
+    return { key: f.key, label: f.label, live: isLink && liveText ? <ExtLink href={liveText} /> : liveText, suggested: <ChangeLines cs={cs} link={isLink} />, changed: cs.length > 0 };
   });
   if (kind === "release") {
     const cs = group("tracks");
@@ -366,7 +374,8 @@ function removalRows(kind: Kind, dup: Values | null, primary: Values | null): Ro
     }
     const show = (x: unknown) => (f.type === "select" ? selectLabel(kind, f.key, text(x)) : text(x));
     const a = show(d[f.key]), b = show(p[f.key]);
-    return { key: f.key, label: f.label, live: a, suggested: b || empty, changed: a !== b, strike: true, show: true };
+    const view = (x: string) => (f.type === "link" && x ? <ExtLink href={x} /> : x);
+    return { key: f.key, label: f.label, live: view(a), suggested: view(b) || empty, changed: a !== b, strike: true, show: true };
   });
   if (kind === "release") {
     const a = (d.tracks as TrackRow[] | undefined) ?? [], b = (p.tracks as TrackRow[] | undefined) ?? [];
