@@ -10,7 +10,7 @@ export async function gateToken(password: string) {
 }
 
 /** Pages anyone may open without the password. */
-export const OPEN_PATHS = ["/gate", "/privacy", "/terms"];
+export const OPEN_PATHS = ["/gate", "/privacy", "/terms", "/robots.txt"];
 
 /** Only same-site paths are allowed as "go here next" targets. */
 export function safeNext(v: unknown): string {
