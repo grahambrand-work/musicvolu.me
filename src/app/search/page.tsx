@@ -5,6 +5,7 @@ import Link from "next/link";
 import Header from "@/components/Header";
 import SearchBox from "@/components/SearchBox";
 import { Cover, NoDatabase, Tag } from "@/components/ui";
+import { getViewer } from "@/lib/viewer";
 import { searchCatalog, searchTooShort, SearchTooSlow, type Hit, type SearchFilter } from "@/lib/catalog";
 import { hitHref } from "@/lib/links";
 import Preview from "./Preview";
@@ -28,7 +29,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
   let slow = false;
   let hits: Hit[] | null = [];
   if (q && !short) {
-    try { hits = await searchCatalog(q, filter); }
+    try { hits = await searchCatalog(q, filter, 40, !!(await getViewer())); }
     catch (e) { if (e instanceof SearchTooSlow) slow = true; else throw e; }
   }
 
