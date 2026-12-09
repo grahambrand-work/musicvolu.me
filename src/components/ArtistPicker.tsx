@@ -2,8 +2,9 @@
 // Picking the artist on a new release or song: search the catalog (and new artists still in
 // review), or add a new artist in a small pop-up (Figma "Add a new artist"). A new artist is
 // saved at once, so it can be used straight away and editors check it with the release.
-import { useEffect, useRef, useState, useTransition } from "react";
-import { findArtistsAction, quickAddArtist } from "@/app/contribute/actions";
+import { useEffect, useState, useTransition } from "react";
+import { quickAddArtist } from "@/app/contribute/actions";
+import { findArtistsBoth } from "@/lib/findArtistsClient";
 import { SUGGEST } from "@/lib/edits";
 import { ARTIST_TYPES, type PickedArtist } from "@/lib/newEntry";
 import type { ArtistChoice } from "@/lib/submissions";
@@ -22,18 +23,14 @@ export default function ArtistPicker({ value, onChange, error }: { value: Picked
   const [found, setFound] = useState<{ q: string; list: ArtistChoice[] } | null>(null);
   const [active, setActive] = useState(0);
   const [adding, setAdding] = useState<string | null>(null);
-  const [, start] = useTransition();
-  const seq = useRef(0);
 
   useEffect(() => {
     const t = q.trim();
     if (!t) return;
-    const n = ++seq.current;
-    const timer = setTimeout(() => start(async () => {
-      const list = await findArtistsAction(t);
-      if (n === seq.current) setFound({ q: t, list });
-    }), 180);
-    return () => clearTimeout(timer);
+    // Quick results first, then the full search fills in the rest.
+    let stop = () => {};
+    const timer = setTimeout(() => { stop = findArtistsBoth(t, (list) => setFound({ q: t, list })); }, 150);
+    return () => { clearTimeout(timer); stop(); };
   }, [q]);
 
   const list = q.trim() && found?.q === q.trim() ? found.list.filter((a) => !value.some((v) => (a.id && v.id === a.id) || (a.review && v.review === a.review))) : [];

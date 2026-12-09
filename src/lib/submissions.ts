@@ -206,6 +206,16 @@ export async function getSubmission(number: number): Promise<Submission | null> 
 
 export type ArtistChoice = { id?: string; review?: number; name: string; detail: string; image: string | null };
 
+/** The quick half of the artist pickers' search (Graham, Dec 8: fast results first): the search
+ *  dropdown's popular-first artists (public.search_suggest), shown while the full search below runs. */
+export async function quickArtists(q: string): Promise<ArtistChoice[]> {
+  const sql = db();
+  if (!sql || !q.trim()) return [];
+  const rows = await sql<{ kind: string; id: string; title: string; origin: string | null; cover: string | null; cover_full: string | null }[]>`
+    select kind, id, title, origin, cover, cover_full from public.search_suggest(${q})`;
+  return rows.filter((r) => r.kind === "artist").map((r) => ({ id: r.id, name: r.title, detail: r.origin ?? "", image: r.cover ?? r.cover_full }));
+}
+
 /** Artists to pick from on the new-entry forms: catalog artists, then new ones still in review. */
 export async function findArtists(q: string): Promise<ArtistChoice[]> {
   const sql = db();
