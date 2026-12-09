@@ -4,8 +4,8 @@
 // can be added as a plain name. Drag a tag (or use the arrow keys on it) to change the order,
 // which is the order musicvolu.me and Noteworthy list the members in. Clicking a tag opens its
 // Role box underneath ("vocals, guitar").
-import { useEffect, useId, useRef, useState, useTransition } from "react";
-import { findArtistsAction } from "@/app/contribute/actions";
+import { useEffect, useId, useRef, useState } from "react";
+import { findArtistsBoth } from "@/lib/findArtistsClient";
 import { MEMBER_ROLES, memberKey, type MemberRow } from "@/lib/edits";
 import type { ArtistChoice } from "@/lib/submissions";
 import { Cover } from "./ui";
@@ -20,11 +20,9 @@ export default function MemberTags({ id, value, initial, onChange, className, in
   const [drag, setDrag] = useState<number | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const moved = useRef(false);
-  const [, start] = useTransition();
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   const chips = useRef<(HTMLSpanElement | null)[]>([]);
-  const seq = useRef(0);
   const old = new Set(initial.map(memberKey));
   const oldRole = new Map(initial.map((m) => [memberKey(m), m.role]));
   const plain = className.split(" ").filter((c) => !c.startsWith("border-")).join(" ");
@@ -34,12 +32,10 @@ export default function MemberTags({ id, value, initial, onChange, className, in
   useEffect(() => {
     const t = text.trim();
     if (!t) return;
-    const n = ++seq.current;
-    const timer = setTimeout(() => start(async () => {
-      const list = await findArtistsAction(t);
-      if (n === seq.current) setFound({ q: t, list });
-    }), 180);
-    return () => clearTimeout(timer);
+    // Quick results first, then the full search fills in the rest.
+    let stop = () => {};
+    const timer = setTimeout(() => { stop = findArtistsBoth(t, (list) => setFound({ q: t, list })); }, 150);
+    return () => { clearTimeout(timer); stop(); };
   }, [text]);
 
   const q = text.trim();
