@@ -4,7 +4,7 @@
 import "server-only";
 
 /** `date`: shown small and grey above the heading (the daily digest, Graham Dec 6). */
-type Mail = { to: string; subject: string; date?: string; heading: string; body: string; button: string; link: string; footer: string };
+type Mail = { to: string | string[]; subject: string; date?: string; heading: string; body: string; button: string; link: string; footer: string };
 
 export async function sendMail(m: Mail) {
   const key = process.env.RESEND_API_KEY;
@@ -17,7 +17,7 @@ export async function sendMail(m: Mail) {
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from, to: [m.to], subject: m.subject, text, html: html(m) }),
+    body: JSON.stringify({ from, to: Array.isArray(m.to) ? m.to : [m.to], subject: m.subject, text, html: html(m) }),
   });
   if (!res.ok) throw new Error(`Email failed (${res.status}): ${await res.text()}`);
 }

@@ -6,7 +6,8 @@ import { db } from "./db";
 import { sendMail, siteUrl } from "./mail";
 import { roleLabel } from "./roles";
 
-const TO = process.env.DIGEST_TO ?? "graham@noteworthy.my";
+// Duncan gets it too (Graham, Dec 10).
+const TO = [...new Set([process.env.DIGEST_TO ?? "graham@noteworthy.my", "duncan@noteworthy.my"])];
 const ZONE = "America/Chicago";
 
 type Counts = { needs_review: number; in_review: number; changes_requested: number; final_review: number; published: number; rejected: number;
