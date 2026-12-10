@@ -232,9 +232,9 @@ export default function EditEntry({ kind, slug, name, tag, cover, round, initial
                       ) : f.type === "image" ? (
                         <CoverLink id={id} value={raw === was ? "" : raw} onChange={(x) => set(f.key, x.trim() ? x : was)}
                           placeholder={f.placeholder} className={`${box} ${boxH} w-full ${border(changed, err)}`} autoFocus={focus === f.key} invalid={!!err} upload={canUpload} />
-                      ) : f.key === "genres" ? (
+                      ) : f.key === "genres" || f.key === "artists" || f.key === "featured" ? (
                         <GenreTags id={id} value={raw} onChange={(v) => set(f.key, v)} className={`${box} ${border(changed, err)}`}
-                          invalid={!!err} autoFocus={focus === f.key} />
+                          invalid={!!err} autoFocus={focus === f.key} kind={f.key === "genres" ? "genre" : "artist"} />
                       ) : f.type === "readonly" ? (
                         <div id={id} className={`${box} ${boxH} flex w-full items-center border-white/12 text-white/50`} title="Worked out from its releases">{raw || "—"}</div>
                       ) : (

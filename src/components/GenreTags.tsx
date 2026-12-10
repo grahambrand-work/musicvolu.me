@@ -4,6 +4,8 @@
 // comma or a click adds the highlighted genre as a tag; Backspace in an empty box removes the
 // last one. Something not in the list can still be added, marked "new" so reviewers notice.
 // The value stays the same comma-separated text the rest of the form already uses.
+// kind="artist" (Graham, 2026-12-10): the Artist and Featuring boxes work the same way, with
+// suggestions from /api/artist-suggest (most popular artists first) as you type.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 let all: Promise<string[]> | null = null;
@@ -12,21 +14,45 @@ const loadGenres = () => (all ??= fetch("/api/genres").then((r) => (r.ok ? r.jso
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
 const split = (v: string) => v.split(",").map((x) => x.trim()).filter(Boolean);
 
-export default function GenreTags({ id, value, onChange, className, invalid, autoFocus, placeholder = "Start typing a genre" }: {
+type Hit = { name: string; detail: string };
+
+export default function GenreTags({ id, value, onChange, className, invalid, autoFocus, kind = "genre", placeholder = kind === "artist" ? "Start typing an artist" : "Start typing a genre" }: {
   id?: string; value: string; onChange: (v: string) => void; className: string; invalid?: boolean; autoFocus?: boolean; placeholder?: string;
+  kind?: "genre" | "artist";
 }) {
   const [genres, setGenres] = useState<string[]>([]);
+  const [hits, setHits] = useState<Hit[]>([]);
+  // Artist names picked from the suggestions (or there when the form opened) are known to be in the catalog.
+  const [seen, setSeen] = useState<string[]>(() => (kind === "artist" ? split(value) : []));
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   const tags = split(value);
-  const known = useMemo(() => new Set(genres.map(key)), [genres]);
+  const known = useMemo(() => new Set((kind === "artist" ? seen : genres).map(key)), [genres, seen, kind]);
 
-  useEffect(() => { loadGenres().then(setGenres); }, []);
+  useEffect(() => { if (kind === "genre") loadGenres().then(setGenres); }, [kind]);
+
+  // Artists: ask the server while typing, dropping answers that are out of date.
+  useEffect(() => {
+    if (kind !== "artist") return;
+    const q = text.trim();
+    if (q.length < 2) return;
+    const ctl = new AbortController();
+    const t = setTimeout(() => {
+      fetch(`/api/artist-suggest?q=${encodeURIComponent(q)}`, { signal: ctl.signal })
+        .then((r) => (r.ok ? r.json() : [])).then((h: Hit[]) => setHits(h)).catch(() => {});
+    }, 150);
+    return () => { clearTimeout(t); ctl.abort(); };
+  }, [text, kind]);
 
   const matches = useMemo(() => {
+    if (kind === "artist") {
+      if (text.trim().length < 2) return [];
+      const taken = new Set(tags.map(key));
+      return hits.filter((h) => !taken.has(key(h.name))).map((h) => h.name).slice(0, 8);
+    }
     const k = key(text);
     if (!k) return [];
     const taken = new Set(tags.map(key));
@@ -38,14 +64,16 @@ export default function GenreTags({ id, value, onChange, className, invalid, aut
       if (starts.length >= 8) break;
     }
     return [...starts, ...within].slice(0, 8);
-  }, [text, genres, tags]);
+  }, [text, genres, tags, hits, kind]);
+  const detailOf = (name: string) => hits.find((h) => h.name === name)?.detail;
 
   const exact = matches.find((m) => key(m) === key(text));
   const add = (g: string) => {
     const name = g.trim();
     if (!name || tags.some((t) => key(t) === key(name))) { setText(""); return; }
     // A genre typed in other capitals or spacing becomes the catalog's own spelling.
-    const canonical = genres.find((x) => key(x) === key(name)) ?? name;
+    const canonical = kind === "artist" ? (hits.find((x) => key(x.name) === key(name))?.name ?? name) : genres.find((x) => key(x) === key(name)) ?? name;
+    if (kind === "artist" && hits.some((x) => x.name === canonical)) setSeen((v) => [...v, canonical]);
     onChange([...tags, canonical].join(", "));
     setText(""); setActive(0);
   };
@@ -69,7 +97,7 @@ export default function GenreTags({ id, value, onChange, className, invalid, aut
         {tags.map((t, i) => (
           <span key={`${t}-${i}`} className="inline-flex items-center gap-1 rounded-full bg-white/12 py-0.5 pr-1 pl-2.5 font-sans text-[13px]">
             {t}
-            {genres.length > 0 && !known.has(key(t)) && <span className="rounded-full border border-teal/60 px-1.5 text-[10px] text-teal">new</span>}
+            {(kind === "artist" || genres.length > 0) && !known.has(key(t)) && <span title={kind === "artist" ? "Not picked from the catalog: it must match an artist's name exactly to publish" : undefined} className="rounded-full border border-teal/60 px-1.5 text-[10px] text-teal">new</span>}
             <button type="button" aria-label={`Remove ${t}`} onClick={(e) => { e.stopPropagation(); remove(i); }}
               className="grid size-4 shrink-0 place-items-center rounded-full text-white/60 hover:bg-white/15 hover:text-white">
               {/* A drawn ×, so it sits in the exact middle (the text character rides high). */}
@@ -91,12 +119,14 @@ export default function GenreTags({ id, value, onChange, className, invalid, aut
           {matches.map((m, i) => (
             <li key={m} role="option" aria-selected={i === active}
               onMouseDown={(e) => { e.preventDefault(); add(m); }} onMouseEnter={() => setActive(i)}
-              className={`cursor-pointer px-3 py-1.5 ${i === active ? "bg-white/10" : ""}`}>{m}</li>
+              className={`cursor-pointer px-3 py-1.5 ${i === active ? "bg-white/10" : ""}`}>
+              {m}{detailOf(m) && <span className="ml-2 font-sans text-[12px] text-white/45">{detailOf(m)}</span>}
+            </li>
           ))}
-          {!exact && (
+          {!exact && (kind === "genre" || text.trim().length >= 2) && (
             <li role="option" aria-selected={false} onMouseDown={(e) => { e.preventDefault(); add(text); }}
               className="cursor-pointer border-t border-white/10 px-3 py-1.5 text-white/60 hover:bg-white/5">
-              Add “{text.trim()}” as a new genre
+              {kind === "artist" ? <>Add “{text.trim()}” (not found in the catalog)</> : <>Add “{text.trim()}” as a new genre</>}
             </li>
           )}
         </ul>
