@@ -2,7 +2,7 @@
 // Search box above an artist's Discography. Searches everything by this artist, ranked like the
 // main search (public.search_artist, shared with Noteworthy): releases of every type, plus songs
 // by the artist and every track on their releases. Under the search box, the same release tabs as
-// Noteworthy's artist pages (Albums, EPs, Singles, Live, Compilations; empty ones hidden). While
+// Noteworthy's artist pages (Albums, EPs, Singles, Live, Compilations, Other; empty ones hidden). While
 // searching, the results take the place of the tabs and the list. Without the database it filters
 // the whole discography instead: each typed word has to match the start of a word in the title
 // ("dau" finds "Eldest Daughter").
@@ -27,7 +27,7 @@ export function matchesTitle(title: string, query: string) {
 
 const TABS = [
   { key: "Album", label: "Albums" }, { key: "EP", label: "EPs" }, { key: "Single", label: "Singles" },
-  { key: "Live", label: "Live" }, { key: "Compilation", label: "Compilations" },
+  { key: "Live", label: "Live" }, { key: "Compilation", label: "Compilations" }, { key: "Other", label: "Other" },
 ];
 const tabOf = (type: string) => (TABS.some((t) => t.key === type) ? type : "Other");
 
@@ -37,7 +37,7 @@ export default function DiscographySearch({ items, label, artistSlug }: { items:
   const tabs = useMemo(() => {
     const n = new Map<string, number>();
     for (const r of items) n.set(tabOf(r.type), (n.get(tabOf(r.type)) ?? 0) + 1);
-    return [...TABS, { key: "Other", label: "Other" }].filter((t) => n.get(t.key)).map((t) => ({ ...t, n: n.get(t.key)! }));
+    return TABS.filter((t) => n.get(t.key)).map((t) => ({ ...t, n: n.get(t.key)! }));
   }, [items]);
   const [picked, setTab] = useState<string | null>(null);
   const tab = tabs.some((t) => t.key === picked) ? picked! : tabs[0]?.key;
