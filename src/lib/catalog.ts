@@ -228,7 +228,14 @@ async function extras<T extends object>(q: () => Promise<T[]>, empty: T): Promis
   try { return (await q())[0] ?? empty; } catch { return empty; }
 }
 
+/** Page addresses arrive percent-encoded ("saint-mercat%C3%B8r"); slugs are stored as text
+ *  ("saint-mercatør", Graham 2026-12-10), so decode before looking one up. */
+export function slugParam(slug: string): string {
+  try { return decodeURIComponent(slug); } catch { return slug; }
+}
+
 export const getArtist = cache(async (slug: string): Promise<Artist | null | undefined> => {
+  slug = slugParam(slug);
   const sql = db();
   if (!sql) return undefined;
   const [a] = await sql<{ id: string; slug: string; name: string; kind: string; disambiguation: string | null; origin: string | null; years: string | null; image_url: string | null; musicbrainz_id: string | null; source: string; genres: string[]; created_at: Date }[]>`
@@ -270,6 +277,7 @@ export const getArtist = cache(async (slug: string): Promise<Artist | null | und
 });
 
 export const getRelease = cache(async (slug: string): Promise<Release | null | undefined> => {
+  slug = slugParam(slug);
   const sql = db();
   if (!sql) return undefined;
   const [r] = await sql<{ id: string; slug: string; title: string; type: string; year: number | null; release_date: Date | null; cover_url: string | null; cover_small_url: string | null; source: string; genres: string[]; musicbrainz_release_group_id: string | null; edition_of: string | null; parent_slug: string | null; artist_id: string }[]>`
@@ -308,6 +316,7 @@ export const getRelease = cache(async (slug: string): Promise<Release | null | u
 });
 
 export const getSong = cache(async (slug: string): Promise<Song | null | undefined> => {
+  slug = slugParam(slug);
   const sql = db();
   if (!sql) return undefined;
   const [s] = await sql<{ id: string; slug: string; title: string; kind: string; duration_seconds: number | null; cover: string | null; source: string; artist_id: string; orig_title: string | null; orig_slug: string | null }[]>`
@@ -372,6 +381,7 @@ const TABLE = { artist: "artists", release: "releases", song: "songs" } as const
  * that wasn't kept). Null for every other page.
  */
 export async function primaryFor(kind: keyof typeof TABLE, slug: string): Promise<string | "gone" | null> {
+  slug = slugParam(slug);
   const sql = db();
   if (!sql) return null;
   const t = sql(`public.${TABLE[kind]}`);
