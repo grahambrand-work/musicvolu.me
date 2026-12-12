@@ -1,6 +1,7 @@
 // The daily review digest (Graham, 2026-12-04): every day at 7:59am Central, one email to
 // graham@noteworthy.my with how many edits wait in each review stage and how many went live in
 // the last 24 hours or were rejected, plus musicvolu.me user totals by tier. Nothing is sent when every number is 0. Started by src/instrumentation.ts.
+// On the 1st of every month a monthly digest too, for the whole month before (sendMonthlyDigest).
 import "server-only";
 import { db } from "./db";
 import { sendMail, siteUrl } from "./mail";
@@ -84,6 +85,84 @@ export async function sendDigest() {
   return "sent";
 }
 
+// The monthly digest (Graham, Dec 12): on the 1st, the same email for the whole month before (Central time).
+// Waiting counts are as they are now; published, rejected, new users and active users cover the month.
+type MonthCounts = { published: number; rejected: number; users: number; new_users: number; tiers: { label: string; total: number; active: number }[] };
+
+export async function monthCounts(month: string): Promise<MonthCounts | null> {
+  const sql = db();
+  if (!sql) return null;
+  const [b] = await sql<{ since: Date; until: Date }[]>`
+    select (date_trunc('month', ${month}::date)::timestamp at time zone ${ZONE}) as since,
+           ((date_trunc('month', ${month}::date) + interval '1 month')::timestamp at time zone ${ZONE}) as until`;
+  const { since, until } = b;
+  const [p] = await sql<{ n: number }[]>`
+    select count(*)::int as n from musicvolume.submissions
+     where status = 'published' and published_at >= ${since} and published_at < ${until}`;
+  const [r] = await sql<{ n: number }[]>`
+    select count(distinct submission_id)::int as n from musicvolume.submission_events
+     where to_status = 'rejected' and created_at >= ${since} and created_at < ${until}`;
+  const [u] = await sql<{ total: number; fresh: number }[]>`
+    select count(*) filter (where created_at < ${until})::int as total,
+           count(*) filter (where created_at >= ${since} and created_at < ${until})::int as fresh
+      from musicvolume.members where role <> 'system'`;
+  // Active in the month = last signed in during it, or submitted, reviewed, commented or voted during it.
+  const tiers = await sql<{ role: "contributor" | "editor" | "admin"; tier: number; total: number; active: number }[]>`
+    select m.role, case when m.role = 'admin' then 0 else m.tier::int end as tier, count(*)::int as total,
+           count(*) filter (where (m.last_login_at >= ${since} and m.last_login_at < ${until})
+             or exists (select 1 from musicvolume.submission_events e where e.member_id = m.id and e.created_at >= ${since} and e.created_at < ${until})
+             or exists (select 1 from musicvolume.submission_comments k where k.member_id = m.id and k.created_at >= ${since} and k.created_at < ${until})
+             or exists (select 1 from musicvolume.votes v where v.member_id = m.id and v.created_at >= ${since} and v.created_at < ${until}))::int as active
+      from musicvolume.members m where m.role <> 'system' and m.created_at < ${until}
+     group by 1, 2`;
+  const types = [
+    ...[1, 2, 3].map((tier) => ({ role: "contributor" as const, tier })),
+    ...[1, 2, 3].map((tier) => ({ role: "editor" as const, tier })),
+    { role: "admin" as const, tier: 0 },
+  ];
+  const all = types.map((t) => {
+    const row = tiers.find((x) => x.role === t.role && x.tier === t.tier);
+    return { label: roleLabel({ role: t.role, tier: t.tier }), total: row?.total ?? 0, active: row?.active ?? 0 };
+  });
+  return { published: p.n, rejected: r.n, users: u.total, new_users: u.fresh, tiers: all };
+}
+
+/** `month` is the first day of the month it covers, e.g. "2026-11-01". Always sent, even if all zero. */
+export async function sendMonthlyDigest(month: string) {
+  const [now, m] = await Promise.all([digestCounts(), monthCounts(month)]);
+  if (!now || !m) return "no database";
+  const name = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", year: "numeric" }).format(new Date(`${month}T12:00:00Z`));
+  const lines = [
+    `Published in ${name}: ${m.published}`,
+    `Rejected in ${name}: ${m.rejected}`,
+    "",
+    "Waiting now:",
+    `Needs review: ${now.needs_review}`,
+    `In review: ${now.in_review}`,
+    `Changes requested: ${now.changes_requested}`,
+    `Final review: ${now.final_review}`,
+    "",
+    `Users at the end of ${name}: ${m.users} (+${m.new_users})`,
+    ...m.tiers.map((t) => `${t.label}s: ${t.total} (${t.active} active in ${name})`),
+  ];
+  await sendMail({
+    to: TO,
+    subject: `Monthly review digest for ${name}`,
+    date: name,
+    heading: "Your monthly review digest",
+    body: lines.join("\n"),
+    button: "Open the review board",
+    link: siteUrl("/review"),
+    footer: "Sent on the 1st of every month at 7:59am Central, for the whole month before.",
+  });
+  return "sent";
+}
+
+function lastMonth(day: string): string {
+  const [y, mo] = day.split("-").map(Number);
+  return mo === 1 ? `${y - 1}-12-01` : `${y}-${String(mo - 1).padStart(2, "0")}-01`;
+}
+
 // Today's date, hour and minute in Central time, e.g. ["2026-12-04", 7, 59].
 function chicagoNow(): [string, number, number] {
   const p = Object.fromEntries(
@@ -94,18 +173,26 @@ function chicagoNow(): [string, number, number] {
   return [`${p.year}-${p.month}-${p.day}`, Number(p.hour), Number(p.minute)];
 }
 
-const g = globalThis as unknown as { __mvDigest?: { timer: ReturnType<typeof setInterval>; sentOn?: string } };
+type DigestState = { timer: ReturnType<typeof setInterval>; sentOn?: string; monthOn?: string };
+const g = globalThis as unknown as { __mvDigest?: DigestState };
 
 /** Checks once a minute; sends once a day at 7:59am Central (Graham: a minute before Noteworthy's 8am email,
  *  so they always arrive in the same order). A missed 7:59 check still sends during the 8 o'clock hour. */
 export function startDigestTimer() {
   if (g.__mvDigest || process.env.DIGEST_OFF === "1") return;
-  const state: { timer: ReturnType<typeof setInterval>; sentOn?: string } = { timer: setInterval(tick, 60_000) };
+  const state: DigestState = { timer: setInterval(tick, 60_000) };
   state.timer.unref?.();
   g.__mvDigest = state;
   async function tick() {
     const [day, hour, minute] = chicagoNow();
-    if (!((hour === 7 && minute === 59) || hour === 8) || state.sentOn === day) return;
+    if (!((hour === 7 && minute === 59) || hour === 8)) return;
+    if (day.endsWith("-01") && state.monthOn !== day) {
+      state.monthOn = day;
+      sendMonthlyDigest(lastMonth(day))
+        .then((x) => console.log(`[monthly digest] ${lastMonth(day)}: ${x}`))
+        .catch((e) => { state.monthOn = undefined; console.error("[monthly digest] failed", e); });
+    }
+    if (state.sentOn === day) return;
     state.sentOn = day;
     try {
       console.log(`[digest] ${day}: ${await sendDigest()}`);
