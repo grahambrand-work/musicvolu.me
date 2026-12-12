@@ -134,11 +134,16 @@ export async function suggest(raw: string, withPending = false): Promise<Suggest
   const q = raw.trim().toLowerCase();
   const { pattern } = likePattern(q);
   if (!pattern) return empty;
-  const [rows, pending] = await Promise.all([
+  const [rows, top, pending] = await Promise.all([
     sql<DbHit[]>`select * from public.search_suggest(${raw})`,
+    // The two most popular matches, even with a typo ("kany" or "knay" -> Kanye West), lead their group
+    // (Graham, Dec 11; same as Noteworthy's dropdown). Their score is -10 x popularity, so they sort first.
+    sql<DbHit[]>`select * from public.search_suggest_top(${raw})`.catch(() => [] as DbHit[]),
     withPending ? pendingHits(sql, q, `%${pattern}%`, 5) : [],
   ]);
-  const hits = [...rows.map(toHit), ...pending];
+  const lead = top.map(toHit);
+  const led = new Set(lead.map((h) => `${h.kind}:${h.slug}`));
+  const hits = [...lead, ...rows.map(toHit).filter((h) => !led.has(`${h.kind}:${h.slug}`)), ...pending];
   const of = (k: Kind) => hits.filter((h) => h.kind === k).sort(byScore).slice(0, SHOW[k]);
   return { artists: of("artist"), releases: of("release"), songs: of("song") };
 }
