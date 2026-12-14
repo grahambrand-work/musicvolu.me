@@ -38,7 +38,7 @@ export type SongValues = LinkValues & {
 };
 export type Values = ReleaseValues | ArtistValues | SongValues;
 
-export const RELEASE_TYPES = ["Album", "EP", "Single", "Live", "Compilation"];
+export const RELEASE_TYPES = ["Album", "EP", "Single", "Live", "Compilation", "Other"];
 export const ARTIST_KINDS = [{ value: "Solo artist", label: "Person" }, { value: "Band", label: "Group" }];
 /** Suggestions under a member's Role box. Anything else can be typed. */
 export const MEMBER_ROLES = ["vocals", "lead vocals", "backing vocals", "guitar", "lead guitar", "rhythm guitar", "bass", "drums", "percussion", "keyboards", "piano", "synthesizer", "DJ", "producer", "violin", "saxophone", "trumpet"];
