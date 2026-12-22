@@ -246,7 +246,7 @@ export default function EditEntry({ kind, slug, name, tag, cover, round, initial
                           className={`${box} ${boxH} w-full ${border(changed, err)}`} />
                       )}
                       {f.type === "link" && NOT_ON.includes(f.label) && (
-                        <NotOnBox service={f.label} value={(values as unknown as Record<string, string>).notOn ?? ""}
+                        <NotOnBox service={f.label} release={kind === "release"} value={(values as unknown as Record<string, string>).notOn ?? ""}
                           was={(initial as unknown as Record<string, string>).notOn ?? ""} onChange={(v) => set("notOn", v)} />
                       )}
                       {err ? <p role="alert" className="mt-1 text-[12px] text-[#ff8a80]">{err}</p>
@@ -508,7 +508,7 @@ export function Credits({ rows, initial, errors, onChange, newId, plain = false 
 }
 
 /** "Not on Spotify": ticked, Noteworthy shows no "Search on Spotify" button for this entry (Graham, 2026-12-22). */
-function NotOnBox({ service, value, was, onChange }: { service: string; value: string; was: string; onChange: (v: string) => void }) {
+function NotOnBox({ service, release, value, was, onChange }: { service: string; release: boolean; value: string; was: string; onChange: (v: string) => void }) {
   const has = (list: string) => splitList(list).some((x) => x.toLowerCase() === service.toLowerCase());
   const on = has(value), changed = on !== has(was);
   const toggle = () => onChange(cleanNotOn(on ? splitList(value).filter((x) => x.toLowerCase() !== service.toLowerCase()).join(", ") : `${value}, ${service}`));
@@ -516,7 +516,7 @@ function NotOnBox({ service, value, was, onChange }: { service: string; value: s
     <label className={`mt-1.5 inline-flex cursor-pointer items-center gap-2 text-[12px] ${changed ? "text-teal" : "text-white/60"}`}>
       <input type="checkbox" checked={on} onChange={toggle} className="size-3.5 accent-white" />
       Not on {service}
-      <span className="text-white/40">· hides “Search on {service}” on Noteworthy</span>
+      <span className="text-white/40">· hides “Search on {service}” on Noteworthy{release ? ", and ticks it for every track once published" : ""}</span>
     </label>
   );
 }
