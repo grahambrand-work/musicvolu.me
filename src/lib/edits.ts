@@ -15,7 +15,11 @@ export type CreditRow = { id: string; role: string; name: string };
 export type MemberRow = { name: string; role: string; artistId: string; slug: string; image: string };
 
 /** Listen links, on every kind of entry. */
-export type LinkValues = { spotify: string; soundcloud: string; bandcamp: string; appleMusic: string; tidal: string };
+export type LinkValues = {
+  spotify: string; soundcloud: string; bandcamp: string; appleMusic: string; tidal: string;
+  /** The services it isn't on ("Spotify, Apple Music"): Noteworthy shows no "Search on …" button for them. */
+  notOn: string;
+};
 
 export type ReleaseValues = LinkValues & {
   title: string; artists: string; featured: string; type: string; releaseDate: string;
@@ -46,7 +50,7 @@ export const CREDIT_ROLES = ["Songwriter", "Composer", "Lyricist", "Producer", "
 
 type FieldSpec = {
   key: string; label: string;
-  type: "text" | "select" | "list" | "date" | "duration" | "readonly" | "image" | "link";
+  type: "text" | "select" | "list" | "date" | "duration" | "readonly" | "image" | "link" | "checks";
   /** link: the web address it must be on (open.spotify.com…). */
   hosts?: string[];
   options?: { value: string; label: string }[];
@@ -58,6 +62,14 @@ type FieldSpec = {
 
 const opts = (xs: string[]) => xs.map((x) => ({ value: x, label: x }));
 
+/** Services that can be ticked "Not on", by their link field's label. */
+export const NOT_ON = ["Spotify", "Apple Music", "Tidal"];
+/** "apple music, Spotify, nonsense" → "Spotify, Apple Music": known ones only, in NOT_ON order. */
+export const cleanNotOn = (s: string) => {
+  const have = new Set(splitList(s ?? "").map((x) => x.toLowerCase()));
+  return NOT_ON.filter((x) => have.has(x.toLowerCase())).join(", ");
+};
+
 /** Listen links (Graham, 2026-12-04): Noteworthy shows a "Listen on …" button for each one filled in. */
 export const LINK_FIELDS: FieldSpec[] = [
   { key: "spotify", label: "Spotify", type: "link", max: 500, hosts: ["open.spotify.com", "spotify.com"], placeholder: "https://open.spotify.com/…" },
@@ -65,6 +77,8 @@ export const LINK_FIELDS: FieldSpec[] = [
   { key: "tidal", label: "Tidal", type: "link", max: 500, hosts: ["tidal.com", "listen.tidal.com"], placeholder: "https://tidal.com/…" },
   { key: "soundcloud", label: "SoundCloud", type: "link", max: 500, hosts: ["soundcloud.com", "on.soundcloud.com"], placeholder: "https://soundcloud.com/…" },
   { key: "bandcamp", label: "Bandcamp", type: "link", max: 500, hosts: ["bandcamp.com"], placeholder: "https://….bandcamp.com/…" },
+  // "Not on" boxes beside these links (Graham, 2026-12-22); the form shows them in the link rows, not as a row of their own.
+  { key: "notOn", label: "Not on", type: "checks", options: opts(NOT_ON) },
 ];
 const onHost = (url: string, hosts: string[]) => {
   try { const h = new URL(url).hostname.toLowerCase(); return hosts.some((x) => h === x || h.endsWith(`.${x}`)); } catch { return false; }
@@ -129,7 +143,7 @@ export function normalize(kind: Kind, v: Values): Values {
   for (const f of FIELDS[kind]) {
     if (f.type === "readonly") continue;
     const raw = (v as unknown as Record<string, string>)[f.key] ?? "";
-    out[f.key] = f.type === "list" ? splitList(raw).join(", ") : clean(raw);
+    out[f.key] = f.type === "list" ? splitList(raw).join(", ") : f.type === "checks" ? cleanNotOn(raw) : clean(raw);
   }
   if (kind === "release") {
     out.tracks = (v as ReleaseValues).tracks
@@ -171,7 +185,7 @@ export function describeChanges(kind: Kind, before: Values, after: Values): Chan
       out.push({ key: f.key, label: f.label, was: was ? `Current ${f.label.toLowerCase()}` : "", now: now ? "New picture from a link" : "" });
       continue;
     }
-    if (f.type === "list") {
+    if (f.type === "list" || f.type === "checks") {
       const w = splitList(was), n = splitList(now);
       const wl = new Set(w.map((x) => x.toLowerCase())), nl = new Set(n.map((x) => x.toLowerCase()));
       const added = n.filter((x) => !wl.has(x.toLowerCase())), removed = w.filter((x) => !nl.has(x.toLowerCase()));
@@ -249,6 +263,7 @@ export function validate(kind: Kind, v: Values): Record<string, string> {
     if (f.type === "duration" && val && !isDuration(val)) err[f.key] = "Use minutes:seconds, like 3:54.";
     if (f.type === "select" && !f.options!.some((o) => o.value === val)) err[f.key] = "Pick one from the list.";
     if (f.type === "list" && splitList(val).some((x) => x.length > 200)) err[f.key] = "One of these is too long.";
+    if (f.type === "checks" && splitList(val).some((x) => !NOT_ON.some((n) => n.toLowerCase() === x.toLowerCase()))) err[f.key] = "Tick only the boxes shown.";
     if (f.type === "image" && val && !/^https:\/\/\S+$/i.test(val)) err[f.key] = "Paste a link that starts with https://";
     if (f.type === "link" && val && (!/^https:\/\/\S+$/i.test(val) || !onHost(val, f.hosts ?? []))) err[f.key] = `Paste a ${f.label} link that starts with https://${f.hosts?.[0] ?? ""}`;
   }

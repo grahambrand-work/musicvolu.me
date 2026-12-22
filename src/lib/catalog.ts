@@ -154,8 +154,10 @@ export type Source = { from: "musicbrainz" | "user"; label: string; id: string |
 export type HistoryItem = { who: string; when: Date; status: string; text: string };
 
 /** Listen links (Spotify, Apple Music, Tidal, SoundCloud, Bandcamp), on artists, releases and songs. Empty = none. */
-export type ListenLinks = { spotify: string; soundcloud: string; bandcamp: string; appleMusic: string; tidal: string };
-const NO_LINKS: ListenLinks = { spotify: "", soundcloud: "", bandcamp: "", appleMusic: "", tidal: "" };
+export type ListenLinks = { spotify: string; soundcloud: string; bandcamp: string; appleMusic: string; tidal: string; notOn: string };
+const NO_LINKS: ListenLinks = { spotify: "", soundcloud: "", bandcamp: "", appleMusic: "", tidal: "", notOn: "" };
+/** not_on keys → the edit form's names ("Spotify, Apple Music"). */
+const NOT_ON_NAME: Record<string, string> = { spotify: "Spotify", apple_music: "Apple Music", tidal: "Tidal" };
 /** The listen links of one entry (none before the listen-links migration is applied). */
 async function listenLinks(table: "artists" | "releases" | "songs", id: string): Promise<ListenLinks> {
   const sql = db()!;
@@ -164,7 +166,10 @@ async function listenLinks(table: "artists" | "releases" | "songs", id: string):
     { spotify_url: null, soundcloud_url: null, bandcamp_url: null, apple_music_url: null });
   // Read on its own so the other four still show before the Tidal migration is applied.
   const t = await extras(() => sql<{ tidal_url: string | null }[]>`select tidal_url from ${sql("public." + table)} where id = ${id}`, { tidal_url: null });
-  return { spotify: r.spotify_url ?? "", soundcloud: r.soundcloud_url ?? "", bandcamp: r.bandcamp_url ?? "", appleMusic: r.apple_music_url ?? "", tidal: t.tidal_url ?? "" };
+  // "Not on" boxes (migration 20261222000100_not_on); none before it's applied.
+  const n = await extras(() => sql<{ not_on: string[] | null }[]>`select not_on from ${sql("public." + table)} where id = ${id}`, { not_on: null });
+  const notOn = Object.keys(NOT_ON_NAME).filter((k) => n.not_on?.includes(k)).map((k) => NOT_ON_NAME[k]).join(", ");
+  return { spotify: r.spotify_url ?? "", soundcloud: r.soundcloud_url ?? "", bandcamp: r.bandcamp_url ?? "", appleMusic: r.apple_music_url ?? "", tidal: t.tidal_url ?? "", notOn };
 }
 export { NO_LINKS };
 

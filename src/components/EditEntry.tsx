@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { reviseEdit, submitEdit, submitRemoval, type SubmitResult } from "@/app/edit-actions";
 import {
-  CREDIT_ROLES, FIELDS, SUGGEST, countChanges, describeChanges, normalize, parseEntryLink,
+  CREDIT_ROLES, FIELDS, NOT_ON, SUGGEST, cleanNotOn, countChanges, describeChanges, normalize, parseEntryLink, splitList,
   type ArtistValues, type Change, type CreditRow, type Kind, type ReleaseValues, type SongValues, type TrackRow, type Values,
 } from "@/lib/edits";
 import { parseTracklist } from "@/lib/newEntry";
@@ -216,7 +216,7 @@ export default function EditEntry({ kind, slug, name, tag, cover, round, initial
 
             <h2 className="field-label mt-6 md:mt-12">Details</h2>
             <div className="mt-3 flex flex-col gap-4 md:gap-[14px]">
-              {FIELDS[kind].map((f) => {
+              {FIELDS[kind].filter((f) => f.type !== "checks").map((f) => {
                 const raw = f.type === "readonly" ? fixed[f.key] ?? "" : ((values as unknown as Record<string, string>)[f.key] ?? "");
                 const was = (initial as unknown as Record<string, string>)[f.key] ?? "";
                 const changed = changedKeys.has(f.key);
@@ -244,6 +244,10 @@ export default function EditEntry({ kind, slug, name, tag, cover, round, initial
                           spellCheck={f.type === "text" || f.type === "list" ? undefined : false}
                           aria-invalid={!!err}
                           className={`${box} ${boxH} w-full ${border(changed, err)}`} />
+                      )}
+                      {f.type === "link" && NOT_ON.includes(f.label) && (
+                        <NotOnBox service={f.label} value={(values as unknown as Record<string, string>).notOn ?? ""}
+                          was={(initial as unknown as Record<string, string>).notOn ?? ""} onChange={(v) => set("notOn", v)} />
                       )}
                       {err ? <p role="alert" className="mt-1 text-[12px] text-[#ff8a80]">{err}</p>
                         : changed && f.type !== "image" && <p className="mt-1 text-[12px] text-teal">{was ? `Was: ${wasLabel}` : "New"}</p>}
@@ -500,5 +504,19 @@ export function Credits({ rows, initial, errors, onChange, newId, plain = false 
         <PlusIcon /> Add a credit
       </button>
     </section>
+  );
+}
+
+/** "Not on Spotify": ticked, Noteworthy shows no "Search on Spotify" button for this entry (Graham, 2026-12-22). */
+function NotOnBox({ service, value, was, onChange }: { service: string; value: string; was: string; onChange: (v: string) => void }) {
+  const has = (list: string) => splitList(list).some((x) => x.toLowerCase() === service.toLowerCase());
+  const on = has(value), changed = on !== has(was);
+  const toggle = () => onChange(cleanNotOn(on ? splitList(value).filter((x) => x.toLowerCase() !== service.toLowerCase()).join(", ") : `${value}, ${service}`));
+  return (
+    <label className={`mt-1.5 inline-flex cursor-pointer items-center gap-2 text-[12px] ${changed ? "text-teal" : "text-white/60"}`}>
+      <input type="checkbox" checked={on} onChange={toggle} className="size-3.5 accent-white" />
+      Not on {service}
+      <span className="text-white/40">· hides “Search on {service}” on Noteworthy</span>
+    </label>
   );
 }
