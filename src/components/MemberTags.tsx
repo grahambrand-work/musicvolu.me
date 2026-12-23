@@ -107,7 +107,7 @@ export default function MemberTags({ id, value, initial, onChange, className, in
                 if (to >= 0 && to !== drag) { move(drag, to); setDrag(to); moved.current = true; }
               }}
               onPointerUp={() => setDrag(null)} onPointerCancel={() => setDrag(null)}
-              className={`inline-flex cursor-grab touch-none items-center gap-1.5 rounded-full border py-0.5 pr-1 font-sans text-[13px] select-none active:cursor-grabbing ${m.image ? "pl-0.5" : "pl-2.5"} ${isNew || roleChanged ? "border-teal/70 bg-teal/10" : isEditing ? "border-white/60 bg-white/12" : "border-transparent bg-white/12"} ${drag === i ? "opacity-60" : ""}`}>
+              className={`inline-flex cursor-grab touch-none items-center gap-1.5 rounded-full border py-0.5 pr-1 font-mono text-[13px] select-none active:cursor-grabbing ${m.image ? "pl-0.5" : "pl-2.5"} ${isNew || roleChanged ? "border-teal/70 bg-teal/10" : isEditing ? "border-white/60 bg-white/12" : "border-transparent bg-white/12"} ${drag === i ? "opacity-60" : ""}`}>
               {m.image && <Cover src={m.image} size={20} round />}
               {m.name}
               {m.role && <span className="text-white/50">{m.role}</span>}
