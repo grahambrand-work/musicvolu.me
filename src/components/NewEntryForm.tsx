@@ -4,7 +4,7 @@
 import GenreTags from "./GenreTags";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
-import { submitNew, type NewResult } from "@/app/contribute/actions";
+import { reviseNew, submitNew, type NewResult } from "@/app/contribute/actions";
 import { RELEASE_TYPES, SUGGEST, splitList } from "@/lib/edits";
 import { ARTIST_TYPES, emptyNew, type NewArtist, type NewKind, type NewRelease, type NewSong, type NewValues, type PickedArtist } from "@/lib/newEntry";
 import ArtistPicker from "./ArtistPicker";
@@ -22,11 +22,15 @@ type Props = {
   pushColor?: string;
   /** Admins and tier 3 editors can upload a cover or photo, not just link one. */
   canUpload?: boolean;
+  /** Changing a sent submission (Graham, Dec 23): its values, and where Cancel goes. */
+  revise?: { number: number; initial: NewValues; note: string; back: string };
 };
 
-export default function NewEntryForm({ kind, prefill, allowance, pushColor, canUpload }: Props) {
-  const [v, setV] = useState<NewValues>(() => emptyNew(kind, prefill));
-  const [note, setNote] = useState("");
+export default function NewEntryForm({ kind, prefill, allowance, pushColor: push, canUpload, revise }: Props) {
+  const start0 = useMemo(() => revise?.initial ?? emptyNew(kind, prefill), [revise, kind, prefill]);
+  const pushColor = revise ? undefined : push;
+  const [v, setV] = useState<NewValues>(() => start0);
+  const [note, setNote] = useState(revise?.note ?? "");
   const [result, setResult] = useState<NewResult>();
   const [busy, start] = useTransition();
   const [pushing, setPushing] = useState(false);
@@ -35,9 +39,9 @@ export default function NewEntryForm({ kind, prefill, allowance, pushColor, canU
   const set = (k: string, x: unknown) => setV((cur) => ({ ...cur, [k]: x }) as NewValues);
   const val = (k: string) => ((v as Record<string, unknown>)[k] as string) ?? "";
   const r = v as NewRelease, s = v as NewSong, a = v as NewArtist;
-  const outOfEdits = allowance.left === 0;
+  const outOfEdits = !revise && allowance.left === 0;
 
-  const touched = useMemo(() => JSON.stringify(v) !== JSON.stringify(emptyNew(kind, prefill)), [v, kind, prefill]);
+  const touched = useMemo(() => JSON.stringify(v) !== JSON.stringify(start0), [v, start0]);
   useEffect(() => {
     if (!touched || busy) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -47,7 +51,7 @@ export default function NewEntryForm({ kind, prefill, allowance, pushColor, canU
 
   const title = kind === "artist" ? a.name : r.title;
   const artists = kind === "artist" ? [] : r.artists;
-  const heading = kind === "release" ? `New ${r.type === "Album" ? "album" : r.type === "EP" ? "EP" : r.type.toLowerCase()}` : TITLES[kind];
+  const heading = revise ? `Change #${revise.number}` : kind === "release" ? `New ${r.type === "Album" ? "album" : r.type === "EP" ? "EP" : r.type.toLowerCase()}` : TITLES[kind];
 
   // Step list: done when the required bits of that section are filled in.
   const steps: { id: string; label: string; done: boolean }[] = kind === "artist"
@@ -68,7 +72,7 @@ export default function NewEntryForm({ kind, prefill, allowance, pushColor, canU
     setResult(undefined);
     setPushing(final);
     start(async () => {
-      const res = await submitNew(kind, v, note, final);
+      const res = revise ? await reviseNew(revise.number, v, note) : await submitNew(kind, v, note, final);
       if (res) setResult(res);
     });
   }
@@ -113,12 +117,12 @@ export default function NewEntryForm({ kind, prefill, allowance, pushColor, canU
       <textarea id="new-note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={4000}
         className="mt-2 w-full resize-y rounded-[6px] border border-white/30 bg-transparent px-3 py-2 text-[14px] outline-none focus:border-white/80" />
       <p className="mt-3 text-[13px] text-white/55">
-        {outOfEdits ? `You've used all ${allowance.limit} edits this month. They reset on the 1st.` : <>Counts as 1 edit{allowance.left != null && ` · ${allowance.left} left this month`}</>}
+        {revise ? "Doesn't count as another edit." : outOfEdits ? `You've used all ${allowance.limit} edits this month. They reset on the 1st.` : <>Counts as 1 edit{allowance.left != null && ` · ${allowance.left} left this month`}</>}
       </p>
       {result?.error && <p role="alert" className="mt-3 rounded-[6px] border border-[#eb544d]/60 bg-[#eb544d]/10 px-3 py-2 text-[13px] text-[#ffb3ad]">{result.error}</p>}
       <button type="button" onClick={() => submit()} disabled={busy || outOfEdits}
         className={`mt-4 h-11 w-full rounded-full text-[15px] font-medium disabled:opacity-60 ${missing.length ? "bg-white/45 text-black" : "bg-white text-black hover:bg-white/85"}`}>
-        {busy && !pushing ? "Submitting…" : "Submit for review"}
+        {revise ? (busy ? "Saving…" : "Save changes") : busy && !pushing ? "Submitting…" : "Submit for review"}
       </button>
       {pushColor && (
         <button type="button" onClick={() => submit(true)} disabled={busy || outOfEdits} style={{ background: pushColor }}
@@ -148,7 +152,7 @@ export default function NewEntryForm({ kind, prefill, allowance, pushColor, canU
       </nav>
 
       <div className="min-w-0 flex-1">
-        <Link href="/contribute" className="text-[14px] text-white/60 hover:text-white">← Back to search</Link>
+        <Link href={revise?.back ?? "/contribute"} className="text-[14px] text-white/60 hover:text-white">{revise ? `← Back to #${revise.number}` : "← Back to search"}</Link>
         <h1 className="mt-3 text-[30px] font-semibold md:text-[34px]">{heading}</h1>
 
         {kind !== "artist" && (

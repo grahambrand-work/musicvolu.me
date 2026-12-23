@@ -4,7 +4,11 @@
 import { CoverError, fetchCover } from "@/lib/coverFetch";
 import { redirect } from "next/navigation";
 import { checkNew, nameOf, newChanges, tidyNew, type NewArtist, type NewKind, type PickedArtist } from "@/lib/newEntry";
-import { findArtists, OutOfEdits, saveSubmission, type ArtistChoice } from "@/lib/submissions";
+import { findArtists, getSubmission, OutOfEdits, saveSubmission, type ArtistChoice } from "@/lib/submissions";
+import { revalidatePath } from "next/cache";
+import { db } from "@/lib/db";
+import { lastDecision, reviseBlock } from "@/lib/review";
+import { pendingPath, removeFiles } from "@/lib/coverStore";
 import { getViewer } from "@/lib/viewer";
 
 const KINDS: NewKind[] = ["artist", "release", "song"];
@@ -64,4 +68,70 @@ export async function submitNew(kind: NewKind, raw: unknown, note: string, final
     return { error: "Couldn't save this. Try again in a moment." };
   }
   redirect(`/submission/${number}?sent=1`);
+}
+
+/**
+ * Change a sent new artist / release / song (Graham, 2026-12-23): the sender while it waits, and
+ * editors as for edits (reviseBlock: admins and tier 3 editors at any open stage, final review too).
+ * The changes are replaced as a whole; logged as "edited" with the fields that moved.
+ */
+export async function reviseNew(number: number, raw: unknown, note: string): Promise<NewResult> {
+  const viewer = await getViewer();
+  if (!viewer) return { error: "You've been signed out. Log in again." };
+  const s = await getSubmission(number);
+  if (!s || s.kind !== "new") return { error: "That submission no longer exists." };
+  const last = await lastDecision(s.id);
+  const block = reviseBlock(viewer, s, last && last.id !== viewer.id ? last : null);
+  if (block) return { error: block };
+  const kind = s.entityType;
+  const v = tidyNew(kind, raw);
+  // An artist added from the quick pop-up was sent without a source; changing it doesn't ask for one.
+  const fields = checkNew(kind, v, kind === "artist" && !s.sources);
+  if (Object.keys(fields).length) return { error: "Fix the highlighted fields first.", fields };
+  const old = s.changes as Record<string, { to?: unknown }>;
+  if ("cover" in v && v.cover && v.cover !== old.cover?.to) {
+    try { await fetchCover(v.cover); } catch (e) {
+      return { error: "Fix the highlighted fields first.", fields: { cover: e instanceof CoverError ? e.message : "That link didn't load. Check it opens in your browser." } };
+    }
+  }
+  const changes = newChanges(kind, v);
+  const moved = [...new Set([...Object.keys(changes), ...Object.keys(old)])]
+    .filter((k) => JSON.stringify(old[k]?.to) !== JSON.stringify(changes[k]?.to));
+  if (!moved.length && (v.sources || null) === s.sources) return { error: "Nothing has changed." };
+  const by = "artists" in v ? v.artists : [];
+  const depNumber = by.find((a) => a.review)?.review ?? null;
+  const mine = s.author.username === viewer.username;
+  const text = note.trim().slice(0, 4000) || null;
+  const sql = db()!;
+  const ok = await sql.begin(async (tx) => {
+    const [row] = await tx<{ status: string; reviewer_id: string | null }[]>`
+      select status, reviewer_id from musicvolume.submissions where id = ${s.id} for update`;
+    if (!row || row.status !== s.status) return false;
+    const to = mine && row.status === "changes_requested" ? (row.reviewer_id ? "in_review" : "needs_review") : row.status;
+    const [dep] = depNumber ? await tx<{ id: string }[]>`
+      select id from musicvolume.submissions where number = ${depNumber} and kind = 'new' and entity_type = 'artist' and status not in ('rejected', 'withdrawn')` : [];
+    await tx`update musicvolume.submissions
+                set changes = ${tx.json(changes as never)}, entity_name = ${nameOf(kind, v)}, sources = ${v.sources || null},
+                    depends_on = ${dep?.id ?? null}, updated_at = now(),
+                    note = case when ${mine} then ${text} else note end, status = ${to}
+              where id = ${s.id}`;
+    await tx`insert into musicvolume.submission_events (submission_id, member_id, action, detail)
+             values (${s.id}, ${viewer.id}, 'edited', ${tx.json({ fields: moved })})`;
+    if (to !== row.status) {
+      await tx`insert into musicvolume.submission_events (submission_id, member_id, action, from_status, to_status, detail)
+               values (${s.id}, ${viewer.id}, 'status', ${row.status}, ${to}, ${tx.json({ move: "updated" })})`;
+    }
+    if (!mine && text) {
+      await tx`insert into musicvolume.submission_comments (submission_id, member_id, body) values (${s.id}, ${viewer.id}, ${text})`;
+    }
+    return true;
+  });
+  if (!ok) return { error: "Someone else moved this one already. Reload to see where it is now." };
+  const dropped = pendingPath(old.cover?.to);
+  if (dropped && old.cover?.to !== changes.cover?.to) {
+    await removeFiles([dropped]).catch((e) => console.error("drop upload", (e as Error).message));
+  }
+  revalidatePath("/review", "layout");
+  revalidatePath(`/submission/${number}`);
+  redirect(mine ? `/submission/${number}?updated=1` : `/review/${number}?updated=1`);
 }

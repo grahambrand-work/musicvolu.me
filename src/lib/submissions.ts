@@ -171,6 +171,9 @@ export type Submission = {
   status: string; createdAt: Date; author: { username: string; role: Viewer["role"]; tier: Viewer["tier"] };
   entitySlug: string | null;
   dependsOn: { number: number; name: string; status: string } | null;
+  /** Artist page addresses for the artists a new release or song names: by catalog id, and by the
+   *  number of a new-artist submission once it's published ("id:…" / "review:…"). */
+  artistSlugs: Record<string, string>;
   events: { action: string; fromStatus: string | null; toStatus: string | null; when: Date; who: string | null; whoRole: Viewer["role"] | null; whoTier: Viewer["tier"] | null }[];
 };
 
@@ -187,12 +190,20 @@ export async function getSubmission(number: number): Promise<Submission | null> 
       left join musicvolume.submissions d on d.id = s.depends_on
      where s.number = ${number}`.catch(() => []);
   if (!s) return null;
-  const [events, slug] = await Promise.all([
+  const picked = s.kind === "new" && Array.isArray(s.changes.artists?.to) ? (s.changes.artists.to as { id?: string; review?: number }[]) : [];
+  const ids = picked.flatMap((a) => (typeof a.id === "string" && /^[0-9a-f-]{36}$/i.test(a.id) ? [a.id] : []));
+  const reviews = picked.flatMap((a) => (Number.isSafeInteger(a.review) ? [a.review as number] : []));
+  const [events, slug, slugs] = await Promise.all([
     sql<{ action: string; from_status: string | null; to_status: string | null; created_at: Date; username: string | null; role: Viewer["role"] | null; tier: Viewer["tier"] | null }[]>`
       select e.action, e.from_status, e.to_status, e.created_at, m.username, m.role, m.tier from musicvolume.submission_events e
         left join musicvolume.members m on m.id = e.member_id
        where e.submission_id = ${s.id} order by e.created_at`,
     s.entity_id ? sql<{ slug: string }[]>`select slug from ${sql("public." + SLUG_TABLE[s.entity_type])} where id = ${s.entity_id}` : Promise.resolve([]),
+    ids.length || reviews.length ? sql<{ key: string; slug: string }[]>`
+      select 'id:' || a.id as key, a.slug from public.artists a where a.id = any(${ids}::uuid[])
+      union all
+      select 'review:' || x.number, a.slug from musicvolume.submissions x join public.artists a on a.id = x.entity_id
+       where x.number = any(${reviews}::bigint[]) and x.status = 'published'`.catch(() => []) : Promise.resolve([]),
   ]);
   return {
     id: s.id, number: Number(s.number), kind: s.kind, entityType: s.entity_type, entityId: s.entity_id, entityName: s.entity_name,
@@ -200,6 +211,7 @@ export async function getSubmission(number: number): Promise<Submission | null> 
     author: { username: s.username, role: s.role, tier: s.tier },
     entitySlug: slug[0]?.slug ?? null,
     dependsOn: s.dep_number ? { number: Number(s.dep_number), name: s.dep_name!, status: s.dep_status! } : null,
+    artistSlugs: Object.fromEntries(slugs.map((x) => [x.key, x.slug])),
     events: events.map((e) => ({ action: e.action, fromStatus: e.from_status, toStatus: e.to_status, when: e.created_at, who: e.username, whoRole: e.role, whoTier: e.tier })),
   };
 }
