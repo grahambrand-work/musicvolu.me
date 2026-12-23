@@ -17,8 +17,9 @@ export default async function Header({ home = false, bare = false, q = "" }: { h
   const counts = viewer && can.see(viewer) ? await getCounts(viewer) : null;
   const publisher = can.publish(viewer);
   const buttons = counts ? [
-    // Everything open that isn't in final review: needs review, in review, changes requested (Graham, Dec 23).
-    { label: "Review board", n: counts.needs_review + counts.in_review + counts.changes_requested, href: "/review", badge: "bg-white text-black" },
+    // Label: how many need review. Number: everything open that isn't in final review (needs review, in review,
+    // changes requested) (Graham, Dec 23).
+    { label: `Review board (${counts.needs_review})`, n: counts.needs_review + counts.in_review + counts.changes_requested, href: "/review", badge: "bg-white text-black" },
     ...(publisher ? [{ label: "Final review", n: counts.final_review, href: "/review?view=list&stage=final_review", badge: "bg-[#fa99cc] text-black" }] : []),
   ] : [];
   const review = buttons.length > 0;
@@ -42,7 +43,7 @@ export default async function Header({ home = false, bare = false, q = "" }: { h
           {viewer ? (
             <>
               {!bare && buttons.map((b) => (
-                <Link key={b.label} href={b.href} className="inline-flex items-center gap-2 rounded-full border border-white py-[5px] pr-1.5 pl-4 text-[14px] whitespace-nowrap hover:bg-white/10">
+                <Link key={b.href} href={b.href} className="inline-flex items-center gap-2 rounded-full border border-white py-[5px] pr-1.5 pl-4 text-[14px] whitespace-nowrap hover:bg-white/10">
                   {b.label} <span className={`min-w-5 rounded-full px-1.5 text-center text-[12px] font-medium ${b.badge}`}>{b.n}</span>
                 </Link>
               ))}
