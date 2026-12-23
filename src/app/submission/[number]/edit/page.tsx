@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import EditEntry from "@/components/EditEntry";
+import NewEntryForm from "@/components/NewEntryForm";
+import { tidyNew } from "@/lib/newEntry";
 import Header from "@/components/Header";
 import { can, lastDecision, reviseBlock } from "@/lib/review";
 import { getEditable, getSubmission } from "@/lib/submissions";
@@ -20,7 +22,22 @@ export default async function ReviseEdit({ params }: { params: Promise<{ number:
   if (!s) notFound();
   const back = s.author.username === viewer.username ? `/submission/${number}` : `/review/${number}`;
   const last = await lastDecision(s.id);
-  const block = s.kind !== "edit" ? "New entries can't be changed here yet. Leave a comment on it instead."
+  // A new artist / release / song: its own form, filled with what was sent (Graham, Dec 23).
+  if (s.kind === "new") {
+    const newBlock = reviseBlock(viewer, s, last && last.id !== viewer.id ? last : null);
+    if (!newBlock) {
+      const sent = Object.fromEntries(Object.entries(s.changes).map(([k, c]) => [k, c?.to]));
+      const initial = tidyNew(s.entityType, { ...sent, sources: s.sources ?? "" });
+      return (
+        <>
+          <Header />
+          <NewEntryForm kind={s.entityType} prefill={{}} allowance={{ limit: null, left: null }} canUpload={can.publish(viewer)}
+            revise={{ number, initial, note: s.author.username === viewer.username ? s.note ?? "" : "", back }} />
+        </>
+      );
+    }
+  }
+  const block = s.kind !== "edit" ? reviseBlock(viewer, s, last && last.id !== viewer.id ? last : null) ?? "This can't be changed here."
     : !s.entitySlug ? "The entry this edit is for no longer exists."
     : reviseBlock(viewer, s, last && last.id !== viewer.id ? last : null);
   const entry = !block && s.entitySlug ? await getEditable(s.entityType, s.entitySlug) : null;

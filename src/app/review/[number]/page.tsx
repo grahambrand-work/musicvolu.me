@@ -117,8 +117,8 @@ export default async function OpenedCard({ params, searchParams }: PageProps<"/r
               </p>
             </div>
             <div className="flex gap-2 max-md:w-full">
-              {s.kind === "edit" && !reviseBlock(v, s, last && last.id !== v.id ? last : null) && (
-                <Link href={`/submission/${s.number}/edit`} className="rounded-full border border-teal/70 px-3.5 py-[6px] text-[14px] text-teal hover:bg-teal/10">Change edit</Link>
+              {!reviseBlock(v, s, last && last.id !== v.id ? last : null) && (
+                <Link href={`/submission/${s.number}/edit`} className="rounded-full border border-teal/70 px-3.5 py-[6px] text-[14px] text-teal hover:bg-teal/10">{s.kind === "new" ? "Change" : "Change edit"}</Link>
               )}
             </div>
           </div>
@@ -414,7 +414,12 @@ function newRows(s: Submission): Row[] {
   const artists = (to("artists") as PickedArtist[] | undefined) ?? [];
   if (artists.length) {
     rows.push({ key: "artists", label: "Artist", live: "", changed: true, suggested: (
-      <>{artists.map((a, i) => <span key={i}>{i > 0 && ", "}{a.review ? <Link href={`/review/${a.review}`} className="underline">{a.name}</Link> : a.name}{a.review && <span className="ml-1.5 font-sans text-[12px] text-teal">in review</span>}</span>)}</>
+      <>{artists.map((a, i) => <span key={i}>{i > 0 && ", "}{(() => {
+                const page = s.artistSlugs[a.id ? `id:${a.id}` : `review:${a.review}`];
+                return page ? <Link href={`/artist/${page}`} className="underline">{a.name}</Link>
+                  : a.review ? <><Link href={`/review/${a.review}`} className="underline">{a.name}</Link><span className="ml-1.5 font-sans text-[12px] text-teal">in review</span></>
+                  : a.name;
+              })()}</span>)}</>
     ) });
   }
   for (const [k, label] of Object.entries(labels)) {

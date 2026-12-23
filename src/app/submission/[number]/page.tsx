@@ -2,6 +2,7 @@
 // and everything that has happened to it. New entries still in review link here from search.
 import type { Metadata } from "next";
 import Link from "next/link";
+import { lastDecision, reviseBlock } from "@/lib/review";
 import { getViewer } from "@/lib/viewer";
 import { notFound } from "next/navigation";
 import Header from "@/components/Header";
@@ -33,7 +34,9 @@ export default async function SubmissionPage({ params, searchParams }: PageProps
   const open = OPEN.includes(s.status);
   const viewer = await getViewer();
   const mine = !!viewer && viewer.username === s.author.username;
-  const canChange = mine && s.kind === "edit" && !s.changes.duplicateOf && ["needs_review", "changes_requested"].includes(s.status);
+  // The sender while it waits; admins and tier 3 editors at any open stage (reviseBlock).
+  const last = viewer ? await lastDecision(s.id) : null;
+  const canChange = !!viewer && !reviseBlock(viewer, s, last && last.id !== viewer.id ? last : null);
 
   return (
     <>
@@ -48,13 +51,13 @@ export default async function SubmissionPage({ params, searchParams }: PageProps
 
         {sp.updated && (
           <p role="status" className="mt-5 flex items-center gap-2.5 rounded-[10px] border border-teal/60 bg-teal/8 px-4 py-3 text-[14px] md:text-[15px]">
-            <ReviewDot /> Saved. Editors see your updated edit{s.status === "in_review" ? ", and it's back in review" : ""}.
+            <ReviewDot /> Saved. Editors see the update{s.status === "in_review" ? ", and it's back in review" : ""}.
           </p>
         )}
         {canChange && (
           <div className="mt-5 flex flex-wrap items-center gap-3 rounded-[10px] border border-white/20 px-4 py-3 text-[14px] md:text-[15px]">
-            <span className="text-white/80">{s.status === "changes_requested" ? "An editor asked for changes. Update your edit and it goes back to them." : "Spotted a mistake? You can change this edit until an editor picks it up."}</span>
-            <Link href={`/submission/${s.number}/edit`} className="ml-auto rounded-full bg-white px-4 py-[7px] text-[14px] font-medium text-black hover:bg-white/85">Change edit</Link>
+            <span className="text-white/80">{mine && s.status === "changes_requested" ? "An editor asked for changes. Update it and it goes back to them." : mine && s.status === "needs_review" ? "Spotted a mistake? You can change this until an editor picks it up." : "You can change this until it's published."}</span>
+            <Link href={`/submission/${s.number}/edit`} className="ml-auto rounded-full bg-white px-4 py-[7px] text-[14px] font-medium text-black hover:bg-white/85">{s.kind === "new" ? "Change" : "Change edit"}</Link>
           </div>
         )}
 
@@ -130,7 +133,12 @@ function NewDetails({ s }: { s: Submission }) {
         <FieldRows rows={[
           ...(artists.length ? [{
             label: "Artist", value: <>{artists.map((a, i) => (
-              <span key={i}>{i > 0 && ", "}{a.review ? <Link href={`/submission/${a.review}`} className="underline">{a.name}</Link> : a.name}{a.review && <span className="ml-1.5 font-sans text-[12px] text-teal">in review</span>}</span>
+              <span key={i}>{i > 0 && ", "}{(() => {
+                const page = s.artistSlugs[a.id ? `id:${a.id}` : `review:${a.review}`];
+                return page ? <Link href={`/artist/${page}`} className="underline">{a.name}</Link>
+                  : a.review ? <><Link href={`/submission/${a.review}`} className="underline">{a.name}</Link><span className="ml-1.5 font-sans text-[12px] text-teal">in review</span></>
+                  : a.name;
+              })()}</span>
             ))}</>,
           }] : []),
           ...rows,
