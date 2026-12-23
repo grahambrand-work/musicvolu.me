@@ -46,13 +46,15 @@ export type Person = { username: string; role: Viewer["role"]; tier: Viewer["tie
 /**
  * May v change what a sent edit suggests? null = yes, otherwise why not.
  * The sender: while it waits for review or after changes were asked for.
- * Editors: until it's published (final review: tier 3 editors and admins), not their own,
- * and not over a decision made by a higher tier.
+ * Admins and tier 3 editors: at any stage until it's closed, their own included.
+ * Tier 2 editors: until final review, not their own, and not over a decision made by a higher tier.
  */
 export function reviseBlock(v: Who & { username: string }, s: { status: string; author: Person; changes?: Record<string, unknown> }, last: Person | null): string | null {
   // A removal is only its link and note: reject it and send a new one if the link is wrong.
   if (s.changes?.duplicateOf) return "A duplicate removal can't be changed. Reject it and suggest a new one if the link is wrong.";
   if (s.changes?.moveToArtist) return "A move to another artist can't be changed here. Publish it, then suggest edits to the release.";
+  // Admins and tier 3 editors can change it at any stage until it's closed, their own too (Graham, Dec 23).
+  if (can.publish(v)) return ["needs_review", "in_review", "changes_requested", "final_review"].includes(s.status) ? null : "It's closed, so it can't be changed.";
   if (s.author.username === v.username) {
     return ["needs_review", "changes_requested"].includes(s.status) ? null
       : s.status === "in_review" || s.status === "final_review" ? "An editor is reviewing it, so it can't be changed right now. Leave a comment instead." : "It's closed, so it can't be changed.";
