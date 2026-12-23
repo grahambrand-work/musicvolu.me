@@ -17,7 +17,8 @@ export default async function Header({ home = false, bare = false, q = "" }: { h
   const counts = viewer && can.see(viewer) ? await getCounts(viewer) : null;
   const publisher = can.publish(viewer);
   const buttons = counts ? [
-    { label: "Review board", n: counts.needs_review, href: "/review", badge: "bg-white text-black" },
+    // Everything open that isn't in final review: needs review, in review, changes requested (Graham, Dec 23).
+    { label: "Review board", n: counts.needs_review + counts.in_review + counts.changes_requested, href: "/review", badge: "bg-white text-black" },
     ...(publisher ? [{ label: "Final review", n: counts.final_review, href: "/review?view=list&stage=final_review", badge: "bg-[#fa99cc] text-black" }] : []),
   ] : [];
   const review = buttons.length > 0;
