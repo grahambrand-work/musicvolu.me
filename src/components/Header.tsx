@@ -19,7 +19,7 @@ export default async function Header({ home = false, bare = false, q = "" }: { h
   const buttons = counts ? [
     // Label: how many need review. Number: everything open that isn't in final review (needs review, in review,
     // changes requested) (Graham, Dec 23).
-    { label: `Review board (${counts.needs_review})`, n: counts.needs_review + counts.in_review + counts.changes_requested, href: "/review", badge: "bg-white text-black" },
+    { label: counts.needs_review ? `Review board (${counts.needs_review})` : "Review board", n: counts.needs_review + counts.in_review + counts.changes_requested, href: "/review", badge: "bg-white text-black" },
     ...(publisher ? [{ label: "Final review", n: counts.final_review, href: "/review?view=list&stage=final_review", badge: "bg-[#fa99cc] text-black" }] : []),
   ] : [];
   const review = buttons.length > 0;
