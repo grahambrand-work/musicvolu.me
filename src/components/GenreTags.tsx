@@ -95,7 +95,7 @@ export default function GenreTags({ id, value, onChange, className, invalid, aut
       <div onClick={() => input.current?.focus()}
         className={`${className} flex min-h-[34px] w-full cursor-text flex-wrap items-center gap-1.5 py-1 ${invalid ? "border-[#eb544d]" : ""}`}>
         {tags.map((t, i) => (
-          <span key={`${t}-${i}`} className="inline-flex items-center gap-1 rounded-full bg-white/12 py-0.5 pr-1 pl-2.5 font-sans text-[13px]">
+          <span key={`${t}-${i}`} className="inline-flex items-center gap-1 rounded-full bg-white/12 py-0.5 pr-1 pl-2.5 font-mono text-[13px]">
             {t}
             {(kind === "artist" || genres.length > 0) && !known.has(key(t)) && <span title={kind === "artist" ? "Not picked from the catalog: it must match an artist's name exactly to publish" : undefined} className="rounded-full border border-teal/60 px-1.5 text-[10px] text-teal">new</span>}
             <button type="button" aria-label={`Remove ${t}`} onClick={(e) => { e.stopPropagation(); remove(i); }}
